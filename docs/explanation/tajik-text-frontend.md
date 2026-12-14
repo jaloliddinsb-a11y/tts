@@ -97,14 +97,14 @@ frontend errors.
 Cardinals are composed from the Tajik numeral words (як, ду, се, чор,
 панҷ, шаш, ҳафт, ҳашт, нӯҳ, даҳ, ёздаҳ, дувоздаҳ, … бист, сӣ, чил,
 панҷоҳ, шаст, ҳафтод, ҳаштод, навад, сад, ҳазор) with the conjunction
--у/-ву between groups.
+-у after consonants and -ю after vowels between groups.
 
 | Input | Spoken form |
 |---|---|
 | 2026 | ду ҳазору бисту шаш |
 | 15 | понздаҳ |
 | 26 | бисту шаш |
-| 1000 | ҳазор |
+| 1000 | як ҳазор |
 | 14-ум (ordinal) | чордаҳум |
 
 ### Money
@@ -114,16 +114,16 @@ the decimal separator may be a comma or a dot.
 
 | Input | Spoken form |
 |---|---|
-| 15,50 сомонӣ | понздаҳ сомониву панҷоҳ дирам |
+| 15,50 сомонӣ | понздаҳ сомонию панҷоҳ дирам |
 | 2 сомонӣ | ду сомонӣ |
 | 50 дирам | панҷоҳ дирам |
 
 !!! warning "Needs native-speaker review"
 
-    The joining of the two parts («сомониву панҷоҳ дирам»: сомонӣ +
-    conjunction -у becoming -ву after a vowel) and the handling of
-    zero whole parts («0,50 сомонӣ») need confirmation of the most
-    natural spoken form.
+    The joining of the two parts («сомонию панҷоҳ дирам»: сомонӣ +
+    conjunction -ю after a vowel; some descriptions use -ву) and the
+    handling of zero whole parts («0,50 сомонӣ») need confirmation of
+    the most natural spoken form.
 
 ### Dates
 
@@ -163,6 +163,22 @@ policy (for example, domain-only reading versus spelling out). The
 default policy is fixed in Phase 1 with test coverage; spelling out
 long URLs is rarely useful speech.
 
+### Conventions awaiting native review
+
+The readings below are project conventions chosen for determinism and
+testability, not certain norms. They are implemented and tested; native
+speakers are asked to confirm or correct them via the pronunciation
+error form or a lexicon PR:
+
+| Topic | Convention | Open question |
+|---|---|---|
+| Decimals | 1-3 fractional digits are read as a fraction after «бутуну» with даҳум / садум / ҳазорум; more than 3 fractional digits are read digit by digit («3,14159» → се бутуну як чор як панҷ нӯҳ) | the most natural spoken form for long fractions |
+| Ambiguous grouping | a single comma/dot group («1,000») is read as a decimal; two or more groups («1,000,000») as one whole number | regional usage of comma vs dot grouping |
+| Time | «12:00» → соати дувоздаҳ (соати is not repeated after соати/соат); «12:30» → дувоздаҳу сӣ дақиқа | whether minute readings should also carry «соати» |
+| Phones | «плюс» followed by the written groups read as numbers; groups with leading zeros are read digit by digit | natural group rhythm and pauses |
+| Ordinal of 3 | «3-юм» → сеюм | севум is the competing form |
+| Fractions | a/b with 1 <= a < b <= 10 is read «аз B A ҳисса» (1/2 → аз ду як ҳисса, 3/4 → аз чор се ҳисса); all other fractions stay verbatim | whether the «аз … ҳисса» construction is the natural spoken form, and how larger or improper fractions should be read |
+
 ## Loanwords
 
 Russian and English loanwords are detected (lexicon first, then
@@ -192,7 +208,7 @@ one phoneme, with iotation for е ё ю я and a glottal stop for ъ.
 | г | ɡ | |
 | ғ | ʁ | voiced uvular fricative; some descriptions use ɣ |
 | д | d | |
-| е | e, je | je word-initially and after vowels; e after consonants |
+| е | e, je | je word-initially, after vowels, and after ъ; e after consonants |
 | ё | jɔ | |
 | ж | ʒ | |
 | з | z | |
@@ -250,6 +266,14 @@ alphabet; they are handled by the loanword path with Russian values:
 
 ## G2P architecture
 
+!!! note "Accepted decision: graphemes are the primary model input"
+
+    The primary model input is normalized Tajik graphemes (BPE-tokenized
+    text). The IPA G2P described on this page is an optional
+    pronunciation-override layer: it supplies corrections for names,
+    loanwords, and stress on top of the grapheme input, rather than
+    being the default representation fed to the model.
+
 - **Rule-based core**: letter-to-phoneme rules over the normalized
   text, including iotation and loanword handling.
 - **Pronunciation lexicon**: a community-editable TSV/YAML dictionary
@@ -265,12 +289,13 @@ Tajik stress is **mostly word-final**. The frontend assigns final
 stress by default and applies these exceptions:
 
 - **Enclitics do not attract stress**: -ам (1st person), -ӣ (2nd
-  person / indefinite), -ро (definite object), -у/-ву (and). Stress
-  stays on the stem: «китобро» → кито́бро, «хонаам» → хо́наам.
+  person / indefinite), -ро (definite object), -у/-ю (and). Stress
+  stays on the stem: «китобро» → кито́бро, «хонаам» → хона́ам.
 - **Izofa -и is unstressed**: «китоби хуб» → кито́би хуб. The izofa
   links nouns to modifiers and possessors; it never carries stress.
-- **Verbal prefixes ме-, на-, би-** are treated as unstressed, with
-  stress on the stem (see the review note below).
+- **Verbal prefixes ме-, на-, би-** take the stress in the current
+  implementation (ме́равам, на́рафт); descriptions differ — see the
+  review note below.
 
 !!! warning "Needs native-speaker review"
 

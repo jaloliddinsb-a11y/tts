@@ -1,0 +1,93 @@
+[project]
+name = "multivoice-workspace"
+version = "0.0.1"
+description = "MultiVoice development workspace (not published; see packages/)"
+requires-python = ">=3.12"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=6",
+    "ruff>=0.11",
+    "mypy>=1.15",
+    "pre-commit>=4",
+    "huggingface_hub>=0.30",
+    "mkdocs-material>=9.6",
+    "mkdocstrings[python]>=0.29",
+]
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["D", "RUF001", "RUF002", "RUF003"]
+"packages/multivoice-text/**" = ["RUF001", "RUF002", "RUF003"]
+"**/__init__.py" = ["RUF022"]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+    "multivoice",
+    "multivoice_audio",
+    "multivoice_mcp",
+    "multivoice_models",
+    "multivoice_server",
+    "multivoice_text",
+    "scripts",
+]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = [
+    "packages/multivoice-text/src",
+    "packages/multivoice-models/src",
+    "packages/multivoice-audio/src",
+    "packages/multivoice-server/src",
+    "packages/multivoice-sdk/src",
+    "packages/multivoice-mcp/src",
+    "scripts",
+]
+exclude = ["tests/"]
+mypy_path = "packages/multivoice-text/src:packages/multivoice-models/src:packages/multivoice-audio/src:packages/multivoice-server/src:packages/multivoice-sdk/src:packages/multivoice-mcp/src"
+
+[[tool.mypy.overrides]]
+module = ["soxr"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = [
+    "packages/multivoice-text/tests",
+    "packages/multivoice-models/tests",
+    "packages/multivoice-audio/tests",
+    "packages/multivoice-server/tests",
+    "packages/multivoice-sdk/tests",
+    "packages/multivoice-mcp/tests",
+    "scripts/release/tests",
+]
+addopts = "--import-mode=importlib"
+pythonpath = ["."]
+markers = [
+    "slow: slow tests, excluded from the default CI run",
+    "gpu: tests requiring a GPU, excluded from the default CI run",
+]
+
+[tool.coverage.run]
+source = [
+    "multivoice_text",
+    "multivoice_models",
+    "multivoice_audio",
+    "multivoice_server",
+    "multivoice",
+    "multivoice_mcp",
+]

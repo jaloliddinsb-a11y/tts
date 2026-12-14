@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# uv (uv.lock is committed; do not ignore it)
+.uv-cache/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Data, checkpoints, weights (never commit; safetensors releases go to the Hub)
+/data/
+/checkpoints/
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+wandb/
+/runs/
+
+# Secrets and local environment
+.env
+.env.*
+
+# Docs build
+site/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

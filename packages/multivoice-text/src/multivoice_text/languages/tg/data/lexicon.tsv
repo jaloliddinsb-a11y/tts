@@ -1,0 +1,25 @@
+# word	phonemes	stress_index	source	notes
+салом	s a l ɔ m	3	native-speaker	hello; final stress
+китоб	k i t ɔ b	3	native-speaker	book; final stress
+қалам	q a l a m	3	native-speaker	pen; final stress; overrides the -am enclitic rule
+ҳафт	h a f t	1	native-speaker	seven
+дӯст	d u s t	1	native-speaker	friend; ӯ realized as u
+тоҷикӣ	t ɔ dʒ i k i	5	native-speaker	Tajik (language); final ӣ stressed, not an enclitic
+забон	z a b ɔ n	3	native-speaker	language; final stress
+модар	m ɔ d a r	3	native-speaker	mother; final stress
+падар	p a d a r	3	native-speaker	father; final stress
+хуб	x u b	1	native-speaker	good
+калон	k a l ɔ n	3	native-speaker	big; final stress
+об	ɔ b	0	native-speaker	water
+нон	n ɔ n	1	native-speaker	bread
+чой	tʃ ɔ j	1	native-speaker	tea; legitimate ч, not ҷ
+шаҳр	ʃ a h r	1	native-speaker	city
+мактаб	m a k t a b	4	native-speaker	school; final stress
+донишгоҳ	d ɔ n i ʃ ɡ ɔ h	6	native-speaker	university; final stress
+телефон	t e l e f ɔ n	5	native-speaker	Russian loan; final stress; Russian phonology review pending
+компютер	k ɔ m p ju t e r	4	native-speaker	Russian loan; stress on ю, overrides final-stress default
+Муродова	m u r ɔ d ɔ v a	3	community	surname; stress per the Муро+дова marker example; native review pending
+ҷавоб	dʒ a v ɔ b	3	native-speaker	answer; ҷ not ч
+гул	ɡ u l	1	native-speaker	flower; legitimate г, not ғ
+ҳаво	h a v ɔ	3	native-speaker	air, weather; final stress
+сомонӣ	s ɔ m ɔ n i	5	native-speaker	currency; final ӣ stressed

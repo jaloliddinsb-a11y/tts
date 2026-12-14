@@ -14,8 +14,8 @@ description: Чӣ гуна дар бораи хатои талаффуз гуз�
 тоҷикзабонон аст. Барномасозӣ лозим нест: ҳисоби GitHub ва донистани
 забон кифоя аст. Тафсилоти техникии луғат дар
 [дастури иловаи талаффуз](../how-to/add-pronunciation.md), қоидаҳои
-умумӣ дар [CONTRIBUTING.md](../../CONTRIBUTING.md)
-([тарҷумаи тоҷикӣ](../../CONTRIBUTING.tg.md)) оварда шудаанд.
+умумӣ дар [CONTRIBUTING.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/CONTRIBUTING.md)
+([тарҷумаи тоҷикӣ](https://github.com/jaloliddinsb-a11y/tts/blob/main/CONTRIBUTING.tg.md)) оварда шудаанд.
 
 ## Чӣ гуна задаро қайд кунед
 
@@ -57,7 +57,7 @@ description: Чӣ гуна дар бораи хатои талаффуз гуз�
   ислоҳ мекунад.
 
 Мейнтейнер дар муддати 5 рӯзи корӣ ҷавоб медиҳад (ниг.
-[CONTRIBUTING.md](../../CONTRIBUTING.md)).
+[CONTRIBUTING.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/CONTRIBUTING.md)).
 
 ## Ба луғат сабт пешниҳод кунед
 
@@ -128,8 +128,8 @@ description: Чӣ гуна дар бораи хатои талаффуз гуз�
 - Барои маҷмӯаҳои додаҳое, ки ба ин анбор супорида мешаванд, розигиномаи
   имзошуда пеш аз сабт лозим аст; шартҳои розигӣ бояд иҷозатномаи
   пешбинишудаи нашрро иҷозат диҳанд. Тафсилот — дар
-  [CONTRIBUTING.md](../../CONTRIBUTING.md) ва
-  [RESPONSIBLE_AI.md](../../RESPONSIBLE_AI.md).
+  [CONTRIBUTING.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/CONTRIBUTING.md) ва
+  [RESPONSIBLE_AI.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/RESPONSIBLE_AI.md).
 - Ба сабтҳо ва матнҳо додаҳои шахсӣ ворид накунед: суроғаҳо, телефонҳо,
   рақамҳои ҳуҷҷатҳо.
 
@@ -137,5 +137,5 @@ description: Чӣ гуна дар бораи хатои талаффуз гуз�
 
 Саволҳои умумӣ дар бораи талаффуз, зада ва сабтҳои луғат — дар
 [GitHub Discussions](https://github.com/jaloliddinsb-a11y/tts/discussions),
-категорияи «Tajik language» (ниг. [SUPPORT.md](../../SUPPORT.md)).
+категорияи «Tajik language» (ниг. [SUPPORT.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/SUPPORT.md)).
 Ислоҳоти ин тарҷума хуш пазируфта мешавад: pull request кушоед.

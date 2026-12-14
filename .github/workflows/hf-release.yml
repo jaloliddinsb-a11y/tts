@@ -1,0 +1,46 @@
+name: HF release
+
+on:
+  push:
+    tags: ["model-v*"]
+  workflow_dispatch:
+    inputs:
+      repo_id:
+        description: "Hub repository, e.g. multivoice/multivoice-flow-tg"
+        required: true
+        type: string
+      tag:
+        description: "Release tag (defaults to the ref name)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: huggingface
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Sync dependencies
+        run: |
+          if [ -f uv.lock ]; then
+            uv sync --all-packages --frozen
+          else
+            uv sync --all-packages
+          fi
+      - name: Eval gate
+        run: uv run python scripts/release/check_eval_gate.py --report release/eval.json
+      - name: Upload to Hugging Face Hub
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          TAG: "${{ inputs.tag || github.ref_name }}"
+          REPO_ID: "${{ inputs.repo_id || 'multivoice/multivoice-flow-tg' }}"
+        run: |
+          uv run python scripts/release/upload_to_hub.py \
+            --folder dist/model --repo-id "$REPO_ID" --tag "$TAG"

@@ -9,8 +9,8 @@ description: Как сообщить об ошибке произношения,
 носителей таджикского языка. Программировать не нужно: достаточно
 аккаунта GitHub и знания языка. Технические детали словаря описаны в
 [руководстве по добавлению произношения](../how-to/add-pronunciation.md),
-общие правила — в [CONTRIBUTING.md](../../CONTRIBUTING.md)
-([русский перевод](../../CONTRIBUTING.ru.md)).
+общие правила — в [CONTRIBUTING.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/CONTRIBUTING.md)
+([русский перевод](https://github.com/jaloliddinsb-a11y/tts/blob/main/CONTRIBUTING.ru.md)).
 
 ## Как помечать ударение
 
@@ -54,7 +54,7 @@ description: Как сообщить об ошибке произношения,
   которое исправило бы чтение.
 
 Мейнтейнер ответит в течение 5 рабочих дней (см.
-[CONTRIBUTING.md](../../CONTRIBUTING.md)).
+[CONTRIBUTING.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/CONTRIBUTING.md)).
 
 ## Предложить запись в словарь
 
@@ -123,8 +123,8 @@ description: Как сообщить об ошибке произношения,
 - Для наборов данных, передаваемых в этот репозиторий, нужна подписанная
   форма разрешения до записи; условия согласия должны допускать
   планируемую лицензию публикации. Подробности — в
-  [CONTRIBUTING.md](../../CONTRIBUTING.md) и
-  [RESPONSIBLE_AI.md](../../RESPONSIBLE_AI.md).
+  [CONTRIBUTING.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/CONTRIBUTING.md) и
+  [RESPONSIBLE_AI.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/RESPONSIBLE_AI.md).
 - Не включайте в записи и в тексты персональные данные: адреса,
   телефоны, номера документов.
 
@@ -132,5 +132,5 @@ description: Как сообщить об ошибке произношения,
 
 Общие вопросы о произношении, ударении и записях словаря — в
 [GitHub Discussions](https://github.com/jaloliddinsb-a11y/tts/discussions),
-категория «Tajik language» (см. [SUPPORT.md](../../SUPPORT.md)).
+категория «Tajik language» (см. [SUPPORT.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/SUPPORT.md)).
 Исправления этого перевода приветствуются: откройте pull request.

@@ -29,8 +29,8 @@ Background on the rules and the phoneme set is in the
 
 ## Lexicon format
 
-The lexicon is a TSV file (planned path
-`packages/multivoice-text/src/multivoice_text/languages/tg/lexicon.tsv`)
+The lexicon is a TSV file (path
+`packages/multivoice-text/src/multivoice_text/languages/tg/data/lexicon.tsv`)
 with five tab-separated columns:
 
 ```text
@@ -55,7 +55,7 @@ editing the file.
 
 ```text
 қалам<TAB>q a l a m<TAB>3<TAB>native-speaker<TAB>pen; final stress
-китоб<TAB>k i t o b<TAB>3<TAB>native-speaker<TAB>book; final stress
+китоб<TAB>k i t ɔ b<TAB>3<TAB>native-speaker<TAB>book; final stress
 ҳафт<TAB>h a f t<TAB>1<TAB>native-speaker<TAB>seven
 ```
 

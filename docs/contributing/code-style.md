@@ -10,9 +10,9 @@ follow it from the first line of code.
   where it clarifies.
 - **ruff** for linting and formatting. Enabled rule families:
   `E`, `F`, `W` (pycodestyle/pyflakes), `I` (import order),
-  `UP` (pyupgrade), `B` (bugbear), `SIM` (simplify), `RUF`.
-  Line length 88 (formatter default). No `# noqa` without a comment
-  explaining why.
+  `UP` (pyupgrade), `B` (bugbear), `SIM` (simplify), `RUF`, `D`
+  (pydocstyle, Google convention).
+  Line length 100. No `# noqa` without a comment explaining why.
 - **mypy --strict** for all packages. Public functions fully typed;
   no bare `Any` without justification; `py.typed` marker in each
   package.

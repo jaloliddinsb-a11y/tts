@@ -91,7 +91,7 @@ result = client.synthesize(
 )
 result.save("speech.wav")
 
-for chunk in client.synthesize_stream(text="Салом, ҷаҳон!", voice_id="voice_123"):
+for chunk in client.stream(text="Салом, ҷаҳон!", voice_id="voice_123"):
     play_pcm16(chunk.data, chunk.sample_rate, chunk.channels)
 ```
 
