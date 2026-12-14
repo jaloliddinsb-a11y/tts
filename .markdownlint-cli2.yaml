@@ -3,6 +3,9 @@ config:
   default: true
   MD013: false        # line length is not enforced (documentation guide)
   MD060: false        # table pipe style is not enforced
+  MD025:
+    front_matter_title: ""   # front matter title + H1 is the documented convention
+  MD046: false        # MkDocs admonition bodies are indented by design
   MD033:
     allowed_elements: [details, summary, br, img, picture, source]
 ignores:

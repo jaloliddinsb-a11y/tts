@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jaloliddinsb-a11y/tts/actions/workflows/ci.yml/badge.svg)](https://github.com/jaloliddinsb-a11y/tts/actions)
 [![Code license: Apache-2.0](https://img.shields.io/badge/code-Apache--2.0-blue)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-docs%2F-informational)](docs/)
+[![Docs](https://img.shields.io/badge/docs-docs%2F-informational)](docs/index.md)
 
 **MultiVoice** is an open, multilingual text-to-speech project that
 starts with Tajik and is built to add more languages, especially
@@ -70,6 +70,17 @@ Both model families consume the same phoneme stream from `multivoice-text`
 and share the vocoder and speaker encoder. `multivoice-sdk` and `multivoice-mcp`
 are clients of the hosted MultiVoice Cloud API, not local inference wrappers.
 
+## Documentation
+
+The [documentation home](docs/index.md) follows Diátaxis. Key pages:
+
+- [Architecture](docs/explanation/architecture.md) and
+  [models](docs/explanation/models.md)
+- [Tajik text frontend](docs/explanation/tajik-text-frontend.md)
+- [Audio quality](docs/explanation/audio-quality.md)
+- [Cloud API reference](docs/reference/cloud-api.md)
+- [Roadmap](docs/roadmap.md) and [ADRs](docs/adr/README.md)
+
 ## Repository layout
 
 Planned packages (created in the phases noted):
@@ -112,6 +123,8 @@ every recipe is resumable (`--resume auto`) and portable to rented GPUs.
 - **Phase 3:** on-device/edge inference, more voices, advanced SSML
   editing.
 
+Full deliverables and exit criteria: [docs/roadmap.md](docs/roadmap.md).
+
 ## Responsible use
 
 Voice cloning requires the documented consent of the person whose
@@ -141,7 +154,9 @@ All participation is covered by the
   permissive license with use-based restrictions (draft, pending legal
   review; no weights are released yet).
 - Third-party components retain their own licenses; provenance is
-  tracked in `docs/legal/third-party-models.md` (planned, Phase 1).
+  tracked in
+  [docs/legal/third-party-models.md](docs/legal/third-party-models.md)
+  (entries verified before use).
 
 Released weights will be published on Hugging Face Hub in safetensors
 format with model cards; cloning-capable models will be gated behind

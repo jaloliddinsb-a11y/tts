@@ -69,6 +69,6 @@ ADR (or link an existing one) and that the index in
 ## More information
 
 - MADR: <https://adr.github.io/madr/>
-- RFC process: [rfcs/README.md](../../rfcs/README.md)
+- RFC process: [rfcs/README.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/rfcs/README.md)
 - Documentation guide:
   [documentation-guide.md](../contributing/documentation-guide.md)

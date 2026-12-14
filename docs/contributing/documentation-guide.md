@@ -22,7 +22,7 @@ Other folders under `docs/`:
 - `docs/adr/` — architecture decision records.
 - `docs/data/` — dataset sources and datasheets (planned, Phase 1).
 - `docs/legal/` — third-party model provenance (planned, Phase 1).
-- `docs/models/` — model cards (planned with the first release).
+- `docs/model-cards/` — model cards (planned with the first release).
 
 If a page starts explaining *why* inside a how-to, split it: keep the
 steps in the how-to, move the reasoning to an explanation page, link
@@ -97,7 +97,7 @@ Voice and tone:
   model family, phoneme set, vocoder, storage format, license.
   ADRs are immutable records; supersede, don't rewrite. Index:
   [docs/adr/README.md](../adr/README.md).
-- Use an **RFC** ([rfcs/README.md](../../rfcs/README.md)) *before* the
+- Use an **RFC** ([rfcs/README.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/rfcs/README.md)) *before* the
   decision, to propose and debate a substantial change. RFC = proposal
   and discussion; ADR = the decision and its context, written after.
   An accepted architectural RFC is followed by an ADR that references
@@ -107,7 +107,7 @@ Voice and tone:
 
 Required for every release, no exceptions:
 
-- **Model cards** (Mitchell et al., 2019) in `docs/models/` and as the
+- **Model cards** (Mitchell et al., 2019) in `docs/model-cards/` and as the
   README of each Hugging Face Hub model repo: intended use, out-of-
   scope use, training data summary and licenses, evaluation results
   (CER, speaker similarity, MOS), limitations and biases, consent and

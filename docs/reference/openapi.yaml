@@ -1,0 +1,704 @@
+openapi: 3.1.0
+info:
+  title: MultiVoice Cloud API
+  version: 1.0.0
+  description: >-
+    Public REST API of MultiVoice Cloud, the hosted service built on the
+    open MultiVoice models. This spec matches docs/reference/cloud-api.md
+    and changes together with it. Planned contract; the API launches in
+    Phase 1.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: https://voice.ebusinessglobe.com/api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: synthesis
+    description: Text-to-speech synthesis
+  - name: voices
+    description: Preset voices and consent-gated clones
+  - name: jobs
+    description: Synthesis job status
+  - name: usage
+    description: Usage counters and plan limits
+paths:
+  /synthesize:
+    post:
+      tags: [synthesis]
+      operationId: synthesize
+      summary: Synthesize speech synchronously
+      description: >-
+        Returns when audio is complete; the audio is downloaded from the
+        signed audio_url. Accepts an Idempotency-Key header.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SynthesizeRequest"
+            example:
+              text: "Салом, ҷаҳон!"
+              language: tg
+              voice_id: voice_123
+              audio:
+                format: wav
+                sample_rate: 48000
+                channels: 2
+                spatial: stereo
+                bit_depth: 24
+      responses:
+        "200":
+          description: Synthesis succeeded
+          headers:
+            RateLimit-Policy:
+              $ref: "#/components/headers/RateLimitPolicy"
+            RateLimit:
+              $ref: "#/components/headers/RateLimit"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SynthesizeResponse"
+              example:
+                job_id: job_123
+                status: succeeded
+                audio_url: https://storage.example/signed-url
+                audio:
+                  format: wav
+                  sample_rate: 48000
+                  channels: 2
+                  spatial: stereo
+                  bit_depth: 24
+                duration_seconds: 1.8
+                usage:
+                  characters: 12
+                  audio_seconds: 1.8
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /synthesize/stream:
+    post:
+      tags: [synthesis]
+      operationId: synthesizeStream
+      summary: Synthesize speech with SSE streaming
+      description: >-
+        Same request body as /synthesize. Responds with text/event-stream:
+        "audio" events carry base64 pcm16 chunks (seq, data, sample_rate,
+        channels), a final "done" event carries job_id, duration_seconds,
+        and audio_url, and an "error" event carries an RFC 9457 problem
+        object. Stream chunks are pcm16; the stored file uses the
+        requested format.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SynthesizeRequest"
+      responses:
+        "200":
+          description: SSE stream of audio chunks followed by done
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                event: audio
+                data: {"seq":0,"data":"<base64>","sample_rate":24000,"channels":1}
+
+                event: done
+                data: {"job_id":"job_123","duration_seconds":1.8,"audio_url":"https://storage.example/signed-url"}
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /voices:
+    get:
+      tags: [voices]
+      operationId: listVoices
+      summary: List preset voices and your clones
+      parameters:
+        - name: language
+          in: query
+          schema:
+            type: string
+          description: Filter by supported BCP 47 language tag
+        - name: kind
+          in: query
+          schema:
+            type: string
+            enum: [preset, clone]
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Voice list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceList"
+              example:
+                voices:
+                  - id: voice_123
+                    name: Preset voice
+                    kind: preset
+                    languages: [tg]
+                    preview_url: https://storage.example/preview
+                    status: ready
+                    created_at: "2026-12-14T10:00:00Z"
+                next_cursor: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /voices/clones:
+    post:
+      tags: [voices]
+      operationId: createClone
+      summary: Create a voice clone with verified consent (two steps)
+      description: >-
+        Step 1: send only "name" to receive a consent challenge (200).
+        Step 2: send challenge_id, name, sample, and consent_recording
+        to create the clone (202, pending_verification). Verification is
+        asynchronous; poll GET /voices/{id}. Accepts an Idempotency-Key
+        header.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  description: Display name of the clone
+                challenge_id:
+                  type: string
+                  description: From the challenge step; required for creation
+                sample:
+                  type: string
+                  format: binary
+                  description: Voice reference audio (3-15 s; WAV recommended)
+                consent_recording:
+                  type: string
+                  format: binary
+                  description: The speaker reading the consent phrase
+      responses:
+        "200":
+          description: Consent challenge issued (step 1)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloneChallenge"
+              example:
+                challenge_id: chal_123
+                consent_phrase: "Ман розӣ ҳастам, ки овози ман истифода шавад."
+                expires_at: "2026-12-14T12:00:00Z"
+        "202":
+          description: Clone created, verification pending (step 2)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloneCreated"
+              example:
+                voice_id: voice_456
+                status: pending_verification
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /voices/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [voices]
+      operationId: getVoice
+      summary: Get one voice
+      description: Clones are visible only to their owner.
+      responses:
+        "200":
+          description: Voice object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Voice"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [voices]
+      operationId: revokeClone
+      summary: Revoke a clone and its consent
+      description: >-
+        The clone becomes unusable immediately; the clone and its
+        samples are deleted within 30 days (deletion_deadline). Preset
+        voices cannot be deleted (403).
+      responses:
+        "202":
+          description: Revocation accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceRevoked"
+              example:
+                voice_id: voice_456
+                status: revoked
+                deletion_deadline: "2027-01-13T12:00:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /jobs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [jobs]
+      operationId: getJob
+      summary: Get synthesis job status
+      responses:
+        "200":
+          description: Job object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+              example:
+                job_id: job_123
+                status: succeeded
+                created_at: "2026-12-14T11:59:00Z"
+                duration_seconds: 1.8
+                audio_url: https://storage.example/signed-url
+                problem: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /usage:
+    get:
+      tags: [usage]
+      operationId: getUsage
+      summary: Usage counters and current plan limits
+      responses:
+        "200":
+          description: Usage summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usage"
+              example:
+                plan: free
+                period:
+                  start: "2026-12-01T00:00:00Z"
+                  end: "2027-01-01T00:00:00Z"
+                requests: 3
+                audio_seconds: 42
+                characters: 300
+                limits:
+                  requests_per_day: 5
+                  concurrent_streams: 1
+                  max_audio_seconds_per_request: 20
+                  max_chars_per_request: 500
+                  voice_clones_max: 0
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >-
+        API key from the user cabinet. The API never reads session
+        cookies. Keys are stored hashed; only a prefix is displayed.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+      description: Unique string (e.g. UUID); replays return the original result for 24 hours
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+      description: Opaque cursor from the previous response
+  headers:
+    RateLimitPolicy:
+      description: Quota policy per draft-ietf-httpapi-ratelimit-headers
+      schema:
+        type: string
+      example: '"daily";q=5;w=86400'
+    RateLimit:
+      description: Remaining quota per draft-ietf-httpapi-ratelimit-headers
+      schema:
+        type: string
+      example: '"daily";r=3;t=43200'
+    RetryAfter:
+      description: Seconds until the client may retry
+      schema:
+        type: integer
+    Sunset:
+      description: Removal date of a deprecated endpoint (RFC 8594)
+      schema:
+        type: string
+        format: date-time
+    Deprecation:
+      description: Deprecation marker (RFC 8594)
+      schema:
+        type: string
+  schemas:
+    AudioOptions:
+      type: object
+      description: >-
+        Requested audio quality; validated against the plan's
+        audio_quality entitlement. Omitted fields take plan defaults.
+      properties:
+        sample_rate:
+          type: integer
+          enum: [24000, 48000]
+        channels:
+          type: integer
+          enum: [1, 2, 6]
+        spatial:
+          type: string
+          enum: [mono, stereo, binaural, surround_5_1]
+          description: binaural and surround_5_1 arrive in Phase 2
+        format:
+          type: string
+          enum: [wav, flac, mp3, opus, pcm16]
+          description: opus is Ogg Opus; pcm16 is raw little-endian signed 16-bit PCM
+        bit_depth:
+          type: integer
+          enum: [16, 24]
+          description: Applies to wav, flac, pcm16 (pcm16 is always 16)
+    SynthesizeRequest:
+      type: object
+      required: [text, voice_id]
+      properties:
+        text:
+          type: string
+          description: Within the plan's max_chars_per_request
+        voice_id:
+          type: string
+        language:
+          type: string
+          default: tg
+          description: BCP 47 language tag
+        model:
+          type: string
+          enum: [multivoice-flow, multivoice-lm]
+          description: Default per plan; multivoice-lm requires the Business plan
+        audio:
+          $ref: "#/components/schemas/AudioOptions"
+        speed:
+          type: number
+          minimum: 0.5
+          maximum: 2.0
+          default: 1.0
+        pitch:
+          type: number
+          minimum: -12
+          maximum: 12
+          default: 0
+          description: Semitone offset
+    SynthesizeResponse:
+      type: object
+      required: [job_id, status, audio_url, audio, duration_seconds, usage]
+      properties:
+        job_id:
+          type: string
+        status:
+          type: string
+          enum: [succeeded]
+        audio_url:
+          type: string
+          format: uri
+          description: Signed URL; expires per the plan's retention policy
+        audio:
+          $ref: "#/components/schemas/AudioOptions"
+        duration_seconds:
+          type: number
+        usage:
+          type: object
+          required: [characters, audio_seconds]
+          properties:
+            characters:
+              type: integer
+            audio_seconds:
+              type: number
+    Voice:
+      type: object
+      required: [id, name, kind, languages, status, created_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [preset, clone]
+        languages:
+          type: array
+          items:
+            type: string
+          description: Supported BCP 47 tags
+        preview_url:
+          type: [string, "null"]
+          format: uri
+        status:
+          type: string
+          enum: [pending_verification, ready, rejected, revoked]
+        created_at:
+          type: string
+          format: date-time
+    VoiceList:
+      type: object
+      required: [voices, next_cursor]
+      properties:
+        voices:
+          type: array
+          items:
+            $ref: "#/components/schemas/Voice"
+        next_cursor:
+          type: [string, "null"]
+    CloneChallenge:
+      type: object
+      required: [challenge_id, consent_phrase, expires_at]
+      properties:
+        challenge_id:
+          type: string
+        consent_phrase:
+          type: string
+          description: Randomly generated per challenge; the speaker reads it aloud
+        expires_at:
+          type: string
+          format: date-time
+    CloneCreated:
+      type: object
+      required: [voice_id, status]
+      properties:
+        voice_id:
+          type: string
+        status:
+          type: string
+          enum: [pending_verification]
+    VoiceRevoked:
+      type: object
+      required: [voice_id, status, deletion_deadline]
+      properties:
+        voice_id:
+          type: string
+        status:
+          type: string
+          enum: [revoked]
+        deletion_deadline:
+          type: string
+          format: date-time
+          description: Clone and samples deleted within 30 days
+    Job:
+      type: object
+      required: [job_id, status, created_at]
+      properties:
+        job_id:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed]
+        created_at:
+          type: string
+          format: date-time
+        duration_seconds:
+          type: [number, "null"]
+        audio_url:
+          type: [string, "null"]
+          format: uri
+        problem:
+          oneOf:
+            - $ref: "#/components/schemas/Problem"
+            - type: "null"
+    Usage:
+      type: object
+      required: [plan, period, requests, audio_seconds, characters, limits]
+      properties:
+        plan:
+          type: string
+        period:
+          type: object
+          required: [start, end]
+          properties:
+            start:
+              type: string
+              format: date-time
+            end:
+              type: string
+              format: date-time
+        requests:
+          type: integer
+        audio_seconds:
+          type: number
+        characters:
+          type: integer
+        limits:
+          $ref: "#/components/schemas/UsageLimits"
+    UsageLimits:
+      type: object
+      description: >-
+        Current entitlements; operator-configurable. null means
+        unlimited within the published fair-use policy.
+      properties:
+        requests_per_day:
+          type: [integer, "null"]
+        concurrent_streams:
+          type: integer
+        max_audio_seconds_per_request:
+          type: [integer, "null"]
+        max_chars_per_request:
+          type: [integer, "null"]
+        voice_clones_max:
+          type: integer
+    Problem:
+      type: object
+      description: RFC 9457 problem details
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URN of the code, e.g. urn:multivoice:problem:quota-exceeded
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          enum:
+            - invalid_request
+            - unauthorized
+            - forbidden
+            - audio_quality_not_allowed
+            - consent_required
+            - voice_not_found
+            - job_not_found
+            - text_too_long
+            - consent_verification_failed
+            - quota_exceeded
+            - concurrency_limit
+            - rate_limited
+            - internal_error
+  responses:
+    InvalidRequest:
+      description: Malformed body or parameters (code invalid_request)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: Missing or invalid API key (code unauthorized)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: >-
+        Action not allowed (codes forbidden, audio_quality_not_allowed,
+        consent_required)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: Unknown resource (codes voice_not_found, job_not_found)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unprocessable:
+      description: >-
+        Semantic rejection (codes text_too_long,
+        consent_verification_failed)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    TooManyRequests:
+      description: >-
+        Quota, concurrency, or rate limit (codes quota_exceeded,
+        concurrency_limit, rate_limited)
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        RateLimit-Policy:
+          $ref: "#/components/headers/RateLimitPolicy"
+        RateLimit:
+          $ref: "#/components/headers/RateLimit"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:multivoice:problem:quota-exceeded
+            title: Daily quota exceeded
+            status: 429
+            detail: The daily request quota for this plan is exhausted.
+            instance: /api/v1/synthesize
+            code: quota_exceeded
+    InternalError:
+      description: Server fault (code internal_error); retry with an idempotency key
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"

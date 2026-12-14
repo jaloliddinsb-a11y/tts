@@ -34,7 +34,7 @@ follow it from the first line of code.
 - **Determinism**: seed and record RNG state in training code; data
   loader state must be checkpointable (Colab sessions are ≤ 24 h).
 - **Checkpoints**: save and load **safetensors only**; never
-  `torch.load` untrusted files (see [SECURITY.md](../../SECURITY.md)).
+  `torch.load` untrusted files (see [SECURITY.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/SECURITY.md)).
 
 ## Tests
 
@@ -67,7 +67,7 @@ follow it from the first line of code.
 
 ## Commits and branches
 
-- **Conventional Commits** (see [CONTRIBUTING.md](../../CONTRIBUTING.md)):
+- **Conventional Commits** (see [CONTRIBUTING.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/CONTRIBUTING.md)):
   `feat(text): ...`, `fix(models): ...`, `docs: ...`, `test: ...`,
   `chore(deps): ...`. Scope = package short name (`text`, `models`,
   `server`, `sdk`, `mcp`) or area.

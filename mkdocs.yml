@@ -1,0 +1,117 @@
+# MkDocs Material configuration for the MultiVoice docs site.
+# The docs are written per docs/contributing/documentation-guide.md (Diátaxis).
+site_name: MultiVoice
+site_description: Open multilingual text-to-speech, starting with Tajik
+site_url: https://voice.ebusinessglobe.com/docs
+repo_url: https://github.com/jaloliddinsb-a11y/tts
+repo_name: jaloliddinsb-a11y/tts
+edit_uri: edit/main/docs/
+copyright: Copyright The MultiVoice Authors
+
+theme:
+  name: material
+  language: en
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - content.action.edit
+    - search.highlight
+    - search.suggest
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          # Packages land in Phase 1; the paths are declared up front so
+          # API reference generation works as soon as the code exists.
+          paths:
+            - packages/multivoice-text/src
+            - packages/multivoice-models/src
+            - packages/multivoice-server/src
+            - packages/multivoice-sdk/src
+            - packages/multivoice-mcp/src
+          options:
+            docstring_style: google
+            show_source: true
+
+nav:
+  - Home: index.md
+  - Explanation:
+      - explanation/architecture.md
+      - explanation/tajik-text-frontend.md
+      - explanation/models.md
+      - explanation/audio-quality.md
+      - explanation/voice-cloning-and-consent.md
+      - explanation/data-strategy.md
+  - How-to guides:
+      - how-to/train-on-colab.md
+      - how-to/add-pronunciation.md
+      - how-to/add-a-language.md
+      - how-to/use-the-cloud-api.md
+      - how-to/use-mcp.md
+      - how-to/release-to-hugging-face.md
+  - Reference:
+      - reference/cloud-api.md
+      - reference/openapi.yaml
+      - reference/configuration.md
+      - reference/evaluation.md
+      - reference/glossary.md
+  - Model cards:
+      - model-cards/multivoice-flow.md
+      - model-cards/multivoice-lm.md
+  - Data:
+      - data/sources.md
+      - data/datasheet-template.md
+  - Legal:
+      - legal/third-party-models.md
+  - ADRs:
+      - adr/README.md
+      - adr/0001-record-architecture-decisions.md
+      - adr/0002-hybrid-model-family.md
+      - adr/0003-tajik-frontend-rules-plus-lexicon.md
+      - adr/0004-train-on-colab-with-portable-recipes.md
+      - adr/0005-open-model-closed-service.md
+      - adr/0006-watermark-all-outputs.md
+      - adr/0007-consent-required-voice-cloning.md
+      - adr/0008-safetensors-only-checkpoints.md
+      - adr/0009-publish-weights-on-hugging-face-hub.md
+  - Roadmap: roadmap.md
+  - Contributing:
+      - contributing/documentation-guide.md
+      - contributing/code-style.md
