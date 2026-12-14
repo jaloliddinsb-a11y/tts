@@ -53,8 +53,8 @@ All of these are hard gates:
 
 Model releases use tags `model-vX.Y.Z`. The **same version string**
 appears in the Git tag, the GitHub release, `CHANGELOG.md`, and the Hub
-repo revision/tag. Breaking phoneme-set or public-API changes bump the
-major version.
+repo revision/tag. Breaking input-representation or public-API changes
+bump the major version.
 
 ## Model card metadata
 
@@ -79,9 +79,10 @@ tags:
 ```
 
 Add `datasets` (training datasets, listed at release) and `base_model`
-when the model is fine-tuned from another checkpoint (for example
-`Qwen/Qwen2.5-0.5B` for the LM). The repo also contains
-`config.json`, audio samples, and the eval table.
+when the model is adapted from another checkpoint (for example
+`meituan-longcat/LongCat-AudioDiT-1B` for flow, or the pilot-winning LM
+base). The repo also contains `config.json`, audio samples, and the
+eval table.
 
 ## Gating
 

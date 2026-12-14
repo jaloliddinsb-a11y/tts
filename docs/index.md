@@ -32,7 +32,7 @@ has one mode — explanation, how-to, or reference.
 - [Architecture](explanation/architecture.md) — components, data flow,
   design principles, phase map.
 - [Tajik text frontend](explanation/tajik-text-frontend.md) —
-  normalization, phonemes, stress, SSML.
+  normalization, graphemes, stress, SSML.
 - [Models](explanation/models.md) — `multivoice-flow` and
   `multivoice-lm`, and why the family is hybrid.
 - [Audio quality](explanation/audio-quality.md) — the render pipeline

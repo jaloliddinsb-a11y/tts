@@ -1,6 +1,9 @@
 # ADR 0006: Watermark all outputs
 
-- **Status:** accepted
+- **Status:** accepted — the published-detector part is superseded by
+  [ADR 0013](0013-private-watermark-detector.md) (production detector
+  weights stay private; hosted verification); watermarking every output
+  stays
 - **Date:** 2026-12-14
 - **Decision-makers:** @jaloliddinsb-a11y (Lead Maintainer)
 - **Consulted:** responsible AI policy review

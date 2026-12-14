@@ -20,37 +20,53 @@ open models and tooling; the hosted service is a separate product.
 
 ## Key features
 
-- **Tajik text frontend (`multivoice-text`)** — normalization of numbers,
-  dates, money (сомонӣ, дирам), units, and abbreviations; Russian and
-  English loanword handling; rule-based G2P with a community-editable
-  pronunciation lexicon; stress and prosody marks; an SSML subset for
-  user overrides.
+- **Tajik text frontend (`multivoice-text`)** — works today: normalization
+  of numbers, money (сомонӣ, дирам), units, and abbreviations; rule-based
+  G2P with stress; a community-editable pronunciation lexicon.
+  Normalized Tajik Cyrillic graphemes are the primary model input; IPA
+  G2P is an optional pronunciation override. Dates, Russian/English
+  loanword phonology, and an SSML subset are planned.
 - **Two model families** sharing the frontend, vocoder, and speaker
-  encoder:
+  encoder, both adapted from permissively licensed bases in one Phase 1
+  pilot (no from-scratch training in Phase 1):
   - `multivoice-flow` — fast, non-autoregressive flow-matching model with
     chunked streaming and zero-shot voice prompting (planned, Phase 1).
   - `multivoice-lm` — speech-LM pipeline for premium expressiveness and
     voice cloning (planned, Phase 2).
-- **Reproducible training** — resumable recipes and thin Google Colab
-  notebooks; the same code runs on any rented GPU.
-- **Evaluation suite** — CER, speaker similarity, quality metrics, and
-  a Tajik golden test set; human MOS with native raters is the release
-  gate.
-- **Tooling** — inference server (`multivoice-server`), Python SDK
-  (`multivoice-sdk`), and a local MCP server (`multivoice-mcp`, stdio) that talks
-  to the MultiVoice Cloud API.
+- **Reproducible training (planned)** — resumable recipes and thin Google
+  Colab notebooks; the same code runs on any rented GPU.
+- **Evaluation suite (planned)** — CER, speaker similarity, quality
+  metrics, and a Tajik golden test set; human MOS with native raters is
+  the release gate.
+- **Tooling** — inference server skeleton (`multivoice-server`), Python
+  SDK (`multivoice-sdk`), and a local MCP server (`multivoice-mcp`,
+  stdio); the SDK and MCP server are clients of the MultiVoice Cloud
+  API, which is not live yet.
 - **Responsible use** — consent-gated voice cloning, AudioSeal
   watermarking on every output, and a model license with use
   restrictions.
 
 ## Status
 
-**Phase 0: architecture & skeleton — no trained weights yet.**
+**Skeleton packages exist — no trained weights, no audio yet.**
 
-This repository currently holds the architecture, community rules, and
-documentation skeleton described below. Packages, notebooks, and CI
-workflows land in Phase 1; the CI badge activates once workflows exist.
-Nothing in the quickstart is runnable yet.
+The code skeleton is in place and tested:
+
+- `multivoice-text` works today: Tajik normalization, rule-based G2P,
+  stress, and the community lexicon (see Quickstart).
+- `multivoice-models` contains interfaces and configs only — no weights
+  and no torch dependency yet.
+- `multivoice-audio` implements the open audio-render pipeline
+  (resampling, loudness normalization, peak limiting, mono-compatible
+  stereo).
+- `multivoice-server` starts and serves health checks, but `/readyz`
+  returns 503 and synthesis returns 501 until weights exist.
+- `multivoice-sdk` and `multivoice-mcp` are clients of the MultiVoice
+  Cloud API, which is not live yet.
+- CI workflows exist and run pytest, ruff, and mypy on Python 3.12 and
+  3.13; all packages have tests.
+
+No audio can be synthesized yet.
 
 ## Architecture
 
@@ -66,9 +82,10 @@ flowchart LR
     mcp[multivoice-mcp] --> cloud
 ```
 
-Both model families consume the same phoneme stream from `multivoice-text`
-and share the vocoder and speaker encoder. `multivoice-sdk` and `multivoice-mcp`
-are clients of the hosted MultiVoice Cloud API, not local inference wrappers.
+Both model families consume the same normalized grapheme stream from
+`multivoice-text` and share the vocoder and speaker encoder.
+`multivoice-sdk` and `multivoice-mcp` are clients of the hosted
+MultiVoice Cloud API, not local inference wrappers.
 
 ## Documentation
 
@@ -83,43 +100,56 @@ The [documentation home](docs/index.md) follows Diátaxis. Key pages:
 
 ## Repository layout
 
-Planned packages (created in the phases noted):
-
 ```text
 packages/
-  multivoice-text/     Tajik text frontend (Phase 1)
-  multivoice-models/   multivoice-flow (Phase 1), multivoice-lm (Phase 2)
-  multivoice-server/   inference server (Phase 1)
-  multivoice-sdk/      Python SDK for the MultiVoice Cloud API (Phase 1)
-  multivoice-mcp/      local MCP server, stdio (Phase 1)
-notebooks/       thin Colab training notebooks (Phase 1)
+  multivoice-text/     Tajik text frontend: normalization, G2P, stress (works)
+  multivoice-models/   model interfaces and configs (no weights yet)
+  multivoice-audio/    audio render: resampling, loudness, limiting, stereo
+  multivoice-server/   inference server skeleton (synthesis 501 until weights)
+  multivoice-sdk/      Python SDK for the MultiVoice Cloud API
+  multivoice-mcp/      local MCP server (stdio), client of the Cloud API
+notebooks/       Colab notebooks (00_setup.ipynb available)
+scripts/         release tooling (eval gate, Hugging Face upload)
 docs/            documentation (Diátaxis), ADRs, contributing guides
 rfcs/            design proposals for major changes
 ```
 
 ## Quickstart
 
-Planned commands — **coming in Phase 1**, not runnable yet:
+### Works today
 
 ```bash
-uv sync
-uv run python -m multivoice_text "Салом, ҷаҳон!"
+uv sync --all-packages
+uv run python -m multivoice_text "Салом, ҷаҳон! 31 сомонӣ"
+uv run pytest
+```
+
+The text frontend prints normalized, spoken-form Tajik text. Tests,
+ruff, and mypy pass (`make test`, `make lint`, `make typecheck`).
+
+### Needs weights (Phase 1)
+
+```bash
 uv run python -m multivoice_server --port 8000
 ```
 
-Training will run from the notebooks in `notebooks/` on Google Colab;
-every recipe is resumable (`--resume auto`) and portable to rented GPUs.
+The server starts, but `/readyz` returns 503 and synthesis is
+unavailable until trained weights exist. Training will run from the
+notebooks in `notebooks/` on Google Colab; every recipe is resumable
+(`--resume auto`) and portable to rented GPUs.
 
 ## Roadmap
 
-- **Phase 0 (now):** architecture, community rules, documentation
-  skeleton.
-- **Phase 1 (MVP):** `multivoice-flow` with two preset voices, voice-cloning
-  beta with consent verification, inference server, Python SDK, local
-  MCP server, Colab training recipes, evaluation suite. MultiVoice Cloud
+- **Phase 0 (now):** architecture, community rules, documentation, and
+  skeleton packages with tests.
+- **Phase 1 (MVP):** adaptation pilot (both families, one 10–20 h Tajik
+  set), `multivoice-flow` with two preset voices, voice-cloning beta
+  with consent verification, inference server, Python SDK, local MCP
+  server, Colab training recipes, evaluation suite. MultiVoice Cloud
   launches with a public REST API.
-- **Phase 2:** `multivoice-lm` HD voices, remote MCP endpoint on MultiVoice Cloud,
-  expanded evaluation and more preset voices.
+- **Phase 2:** `multivoice-lm` HD voices, post-training (LoRA SFT → RAFT
+  → optional DPO), remote MCP endpoint on MultiVoice Cloud, expanded
+  evaluation and more preset voices.
 - **Phase 3:** on-device/edge inference, more voices, advanced SSML
   editing.
 
@@ -128,8 +158,11 @@ Full deliverables and exit criteria: [docs/roadmap.md](docs/roadmap.md).
 ## Responsible use
 
 Voice cloning requires the documented consent of the person whose
-voice is cloned. Every synthesized output is watermarked. Model weights
-are released under the [MultiVoice Model License](MODEL_LICENSE.md) (draft),
+voice is cloned. Every synthesized output is watermarked (AudioSeal);
+verification goes through a hosted API, and the watermark is an
+attribution aid, not protection — a motivated attacker can remove it.
+Model weights are released under the
+[MultiVoice Model License](MODEL_LICENSE.md) (draft),
 which includes use-based restrictions: no impersonation without
 consent, no fraud, no disinformation presented as real speech. See
 [RESPONSIBLE_AI.md](RESPONSIBLE_AI.md) for intended uses, limitations,

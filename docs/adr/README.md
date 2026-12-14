@@ -27,3 +27,8 @@ How to add one:
 | [0007](0007-consent-required-voice-cloning.md) | Consent required for voice cloning |
 | [0008](0008-safetensors-only-checkpoints.md) | safetensors-only checkpoints |
 | [0009](0009-publish-weights-on-hugging-face-hub.md) | Publish weights on Hugging Face Hub |
+| [0010](0010-adapt-permissive-bases.md) | Adapt permissive bases, not from-scratch training |
+| [0011](0011-tajik-asr-and-evaluation.md) | Tajik ASR for cleaning and evaluation |
+| [0012](0012-graphemes-first-ipa-override.md) | Graphemes first, IPA as an override layer |
+| [0013](0013-private-watermark-detector.md) | Private watermark detector, hosted verification |
+| [0014](0014-licensing-gate.md) | Licensing gate for third-party artifacts |

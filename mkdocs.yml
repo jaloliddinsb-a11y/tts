@@ -79,6 +79,7 @@ nav:
       - explanation/audio-quality.md
       - explanation/voice-cloning-and-consent.md
       - explanation/data-strategy.md
+      - explanation/research-basis.md
   - How-to guides:
       - how-to/train-on-colab.md
       - how-to/add-pronunciation.md
@@ -111,7 +112,15 @@ nav:
       - adr/0007-consent-required-voice-cloning.md
       - adr/0008-safetensors-only-checkpoints.md
       - adr/0009-publish-weights-on-hugging-face-hub.md
+      - adr/0010-adapt-permissive-bases.md
+      - adr/0011-tajik-asr-and-evaluation.md
+      - adr/0012-graphemes-first-ipa-override.md
+      - adr/0013-private-watermark-detector.md
+      - adr/0014-licensing-gate.md
+      - adr/template.md
   - Roadmap: roadmap.md
   - Contributing:
       - contributing/documentation-guide.md
       - contributing/code-style.md
+      - contributing/linguists-guide.ru.md
+      - contributing/linguists-guide.tg.md

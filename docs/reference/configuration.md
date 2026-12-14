@@ -101,7 +101,7 @@ fixed at training time and recorded in the released `config.json`.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `inference.device` | enum `cuda`, `cpu` | `cuda` | |
-| `inference.nfe` | integer | 8 | flow steps; distilled target range 4–8 |
+| `inference.nfe` | integer | 8 | flow steps; guidance-distilled target range 4–8 |
 | `inference.streaming` | boolean | true | chunked sentence streaming |
 | `inference.cfg_text` | float | 2.0 | classifier-free guidance on text |
 | `inference.cfg_speaker` | float | 2.0 | guidance on speaker |
@@ -110,7 +110,7 @@ fixed at training time and recorded in the released `config.json`.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `audio.sample_rate` | enum 24000, 48000 | 24000 | 48000 via BWE or 48 kHz vocoder |
+| `audio.sample_rate` | enum 24000, 48000 | 24000 | 48000 via native 48 kHz path (preferred) or BWE fallback |
 | `audio.channels` | enum 1, 2, 6 | 1 | must match `spatial` |
 | `audio.spatial` | enum `mono`, `stereo`, `binaural`, `surround_5_1` | `mono` | binaural/5.1 in Phase 2 |
 | `audio.format` | enum `wav`, `flac`, `mp3`, `opus`, `pcm16` | `wav` | |
@@ -125,8 +125,9 @@ these keys control.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `eval.asr_model` | string | required | independent of cleaning ASR |
+| `eval.asr_model` | string | required | Tajik ASR (Vosk Tajik or omni-ctc-300m-tajik); never the cleaning ASR, never Whisper for Tajik |
 | `eval.golden_set` | path | required | per-language golden test set |
 | `eval.gate` | boolean | true | fail the run on gate failure |
 
-Thresholds and protocols: [evaluation](evaluation.md).
+Every reported CER ships with the ground-truth CER floor. Thresholds
+and protocols: [evaluation](evaluation.md).

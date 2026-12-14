@@ -12,6 +12,9 @@ verified license and status **before use**
 - **verified** — license, availability, and hours checked by a
   maintainer; datasheet written.
 - **to verify** — candidate; nothing may be used until verified.
+- **blocked** — a specific unresolved question (for example legal
+  review of audio provenance) forbids use for released weights until
+  it is answered and recorded.
 - **rejected** — fails the license allowlist or provenance rules.
 
 No source is verified yet (Phase 0). Hours marked "unknown" are
@@ -22,13 +25,15 @@ choices is in [data strategy](../explanation/data-strategy.md).
 
 | Name | Language | Approx. hours | License | URL | Status | Notes |
 |---|---|---|---|---|---|---|
-| Mozilla Common Voice Persian | fa | 373 h validated / 444 h recorded, 4,675 speakers (Common Voice stats API, 2026-12-14) | CC0 | <https://commonvoice.mozilla.org/fa> | verified | Main transfer-language corpus; re-check the release you download |
-| Mozilla Common Voice Tajik | tg | 0.8 h validated / 1 h recorded, 11 speakers (Common Voice stats API, 2026-12-14) | CC0 | <https://commonvoice.mozilla.org/tg> | verified | Locale is open for contributions (4,035 sentences); too small for training, useful for eval diversity. Contributing recordings here also helps the whole Tajik ecosystem |
-| Google FLEURS — Tajik subset | tg | unknown (config `tg_tj` has train/validation/test splits) | CC-BY-4.0 | <https://huggingface.co/datasets/google/fleurs> | verified (availability); hours to measure | Presence of config `tg_tj` verified via the Hugging Face datasets-server API on 2026-12-14 |
+| ManaTTS | fa | 114+ h, single speaker, 44.1 kHz (dataset card) | CC0 | <https://huggingface.co/datasets/MahtaFetrat/Mana-TTS> | to verify | Primary Persian transfer corpus ([ADR 0011](../adr/0011-tajik-asr-and-evaluation.md)); verify hours and terms before use |
+| Mozilla Common Voice Persian | fa | 373 h validated / 444 h recorded, 4,675 speakers (Common Voice stats API, 2026-12-14) | CC0 | <https://commonvoice.mozilla.org/fa> | to verify | Availability must be re-verified at Mozilla Data Collective before use; re-check the release you download |
+| Mozilla Common Voice Tajik | tg | 0.8 h validated / 1 h recorded, 11 speakers (Common Voice stats API, 2026-12-14) | CC0 | <https://commonvoice.mozilla.org/tg> | to verify | Availability must be re-verified at Mozilla Data Collective before use. Locale is open for contributions (4,035 sentences); too small for training, useful for eval diversity. Contributing recordings here also helps the whole Tajik ecosystem |
+| Google FLEURS — Tajik subset | tg | 11.8 h in `tg_tj` (per the tajik-asr-corpus-v3 card); exact split hours to measure | CC-BY-4.0 | <https://huggingface.co/datasets/google/fleurs> | verified (availability); hours to measure | **Evaluation only — never training data for released weights** ([ADR 0011](../adr/0011-tajik-asr-and-evaluation.md)). Both Tajik ASRs trained on a corpus containing FLEURS material: contamination check before its numbers are trusted. Presence of config `tg_tj` verified via the Hugging Face datasets-server API on 2026-12-14 |
+| Peacockery/tajik-asr-corpus-v3 | tg | 1,071 h (dataset card): ~1,059 h YouTube (machine-labeled) + 11.8 h FLEURS `tg_tj` (gold) | CC-BY-4.0 (labels only) | <https://huggingface.co/datasets/Peacockery/tajik-asr-corpus-v3> | blocked | **Blocked for released weights** until legal review of the underlying YouTube audio; CC-BY-4.0 covers the labels only. Training corpus of both Tajik ASRs ([ADR 0011](../adr/0011-tajik-asr-and-evaluation.md)) |
 | Google FLEURS — Persian subset | fa | ~12 h per language (dataset-wide average); exact hours to verify | CC-BY-4.0 | <https://huggingface.co/datasets/google/fleurs> | to verify | Transfer-language evaluation and fine-tuning |
-| Mozilla Common Voice Russian | ru | large corpus; exact validated hours unknown | CC0 | <https://commonvoice.mozilla.org/ru> | to verify | Loanwords and code-switching coverage |
+| Mozilla Common Voice Russian | ru | large corpus; exact validated hours unknown | CC0 | <https://commonvoice.mozilla.org/ru> | to verify | Loanwords and code-switching coverage; availability re-verified at Mozilla Data Collective before use |
 | Own studio recordings (preset voices) | tg | planned: 2–4 voices × 20–40 h each (estimate) | own release; signed release forms before recording | internal | to verify | Planned Phase 1–2; ordered only after the pilot voice passes |
-| Pilot voice | tg | planned: 1 speaker × 10–20 h (estimate) | own release; signed release form | internal | to verify | Planned Phase 1; validates recording chain and recipe before the full studio set |
+| Pilot voice | tg | planned: 1 speaker × 10–20 h (estimate) | own release; signed release form | internal | to verify | Planned Phase 1; validates recording chain and recipe before the full studio set. The same set is the adaptation data for both model families ([ADR 0010](../adr/0010-adapt-permissive-bases.md)) |
 | Crowd-recorded voices (recording app) | tg | unknown | own release; consent terms must allow the release license | planned | to verify | Planned; same consent rules as studio recordings |
 
 ## Rules
@@ -37,6 +42,10 @@ choices is in [data strategy](../explanation/data-strategy.md).
   permissive licenses. CC-BY-SA only with maintainer review of
   share-alike obligations. **Never** NC or ND licenses, or unclear
   provenance, for training released weights.
+- **A license on labels is not a license on audio.** Datasets whose
+  license covers annotations only (for example YouTube-derived speech)
+  stay **blocked** until the underlying audio rights are legally
+  reviewed and recorded.
 - **Consent**: every recorded voice needs a signed release form before
   recording; the consent terms must allow the intended release license.
 - **Datasheets**: every used dataset gets a datasheet

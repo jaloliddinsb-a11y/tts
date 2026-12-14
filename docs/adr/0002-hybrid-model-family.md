@@ -1,6 +1,8 @@
 # ADR 0002: Hybrid model family (flow + speech LM)
 
-- **Status:** accepted
+- **Status:** accepted — amended by
+  [ADR 0010](0010-adapt-permissive-bases.md) (Phase 1 adapts permissive
+  bases in one pilot; no from-scratch training)
 - **Date:** 2026-12-14
 - **Decision-makers:** @jaloliddinsb-a11y (Lead Maintainer)
 - **Consulted:** architecture brief second-opinion review

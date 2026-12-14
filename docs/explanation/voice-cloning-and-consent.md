@@ -30,15 +30,24 @@ Both families clone without per-speaker training:
 
 A shared **speaker encoder** (ECAPA/WavLM-based) produces embeddings
 used for three jobs: cloning conditioning, speaker-similarity
-evaluation, and consent verification (same-speaker checks).
+evaluation, and consent verification (same-speaker checks). **Speaker
+verification alone is insufficient for consent**: it is one check in a
+chain that also includes a random spoken nonce, live capture,
+anti-spoofing, and replay detection, with uncertain cases abstaining
+to human review. Published attack results by others show why:
+spoofing attacks succeed ≥97.5% against standalone speaker
+verification and ≥82% even against combined systems
+([SMIA](https://arxiv.org/abs/2509.07677)), and six multi-corpus
+deepfake detectors accepted 67.4–99.4% of clones from one unseen
+generator ([arXiv 2612.14852](https://arxiv.org/abs/2612.14852)).
 
 Cloned voices are **private to their owner**. Preset voices are a
 curated catalog recorded with signed release forms.
 
 ## Consent lifecycle
 
-A clone is created only after all automated checks pass; flagged cases
-go to human moderation.
+A clone is created only after all automated checks pass; flagged or
+uncertain cases go to human moderation.
 
 ```mermaid
 sequenceDiagram
@@ -47,14 +56,18 @@ sequenceDiagram
     participant E as Speaker encoder
     participant M as Moderation
     U->>S: Start clone (name)
-    S-->>U: Random consent phrase + challenge ID (time-limited)
-    U->>S: Voice sample + consent recording (reads the phrase)
-    S->>S: Liveness check (phrase matches, within time window)
+    S-->>U: Random spoken nonce + challenge ID (time-limited)
+    U->>S: Live capture of sample + consent recording (reads the nonce)
+    S->>S: Liveness check (nonce matches, within time window)
+    S->>S: Anti-spoofing and replay detection
     S->>E: Embed sample and consent recording
     E-->>S: Same-speaker similarity score
     S->>S: Blocklist and abuse checks
     alt All checks pass
         S-->>U: Clone created (private)
+    else Abstain (uncertain checks)
+        S->>M: Human review queue
+        M-->>U: Approved or rejected
     else Flagged
         S->>M: Manual moderation queue
         M-->>U: Approved or rejected
@@ -64,31 +77,42 @@ sequenceDiagram
 
 Steps:
 
-1. **Liveness check.** The service generates a random consent phrase;
-   the speaker reads it within a limited time window. A random,
-   time-limited phrase defeats replay of an old recording.
-2. **Speaker match.** The speaker encoder verifies that the consent
+1. **Live capture with a random spoken nonce.** The service generates
+   a random nonce phrase; the speaker reads it aloud in a live capture
+   within a limited time window. A random, time-limited spoken nonce
+   defeats replay of an old recording.
+2. **Anti-spoofing and replay detection.** The capture is checked for
+   synthetic or converted speech and for replay of prior recordings.
+   Speaker verification alone is insufficient — a spoofed or replayed
+   sample can match a speaker embedding. Checks that cannot decide
+   **abstain to human review** rather than guessing.
+3. **Speaker match.** The speaker encoder verifies that the consent
    recording and the voice sample come from the same speaker. The
    similarity threshold is a calibrated target, fixed from measured
    score distributions before the beta opens — not a guessed constant.
-3. **Moderation.** Flagged clones enter a manual moderation queue. A
-   public-figure blocklist, owned by Trust & Safety, blocks cloning of
-   public figures outright.
-4. **Evidence retention.** Consent evidence — the consent audio, its
+4. **Moderation.** Flagged or abstained clones enter a manual
+   moderation queue. A public-figure blocklist, owned by Trust &
+   Safety, blocks cloning of public figures outright.
+5. **Evidence retention.** Consent evidence — the consent audio, its
    cryptographic hash, and a timestamp — is stored for the retention
    period fixed in the consent policy (the period is finalized before
    the cloning beta launches). Evidence is encrypted and access-logged.
-5. **Revocation.** The speaker can revoke consent at any time. On
+6. **Revocation.** The speaker can revoke consent at any time. On
    revocation, the clone and its samples are deleted within 30 days;
    the revocation event propagates to every store holding the voice.
-6. **Incident response.** Misuse reports trigger a documented incident
+7. **Incident response.** Misuse reports trigger a documented incident
    response runbook (report button on the service; see
    [RESPONSIBLE_AI.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/RESPONSIBLE_AI.md)).
 
-The watermark (AudioSeal, on every output) is an **auxiliary measure**:
-it supports attribution and investigation but can be degraded by
-re-encoding. It is not protection; consent, moderation, and disclosure
-are.
+The watermark (AudioSeal, on every output) is an **attribution aid, not
+protection**: AudioSeal itself is public and MIT-licensed, so a
+motivated attacker can remove the watermark — a published
+training-free attack removes its detection flag at PESQ ≥ 3.6
+([arXiv 2608.16566](https://arxiv.org/abs/2608.16566)). The production detector
+weights are not published; verification goes through a rate-limited
+hosted API and a signed manifest/fingerprint registry
+([ADR 0013](../adr/0013-private-watermark-detector.md)). Consent,
+moderation, and disclosure remain the primary controls.
 
 ## Threat model summary (cloning abuse)
 
@@ -96,8 +120,8 @@ STRIDE-style summary of the main threats and controls:
 
 | Threat | Example | Control |
 |---|---|---|
-| Spoofing consent | Uploading a recording of someone else reading a leaked phrase | Random phrase per challenge, short time window, speaker match against the sample |
-| Replay | Reusing an old consent recording | Challenge IDs are single-use and expire |
+| Spoofing consent | Uploading a synthetic or converted voice reading a leaked phrase | Random spoken nonce per challenge, live capture, anti-spoofing, speaker match; uncertain checks abstain to human review |
+| Replay | Reusing an old consent recording | Challenge IDs are single-use and expire; replay detection on the capture |
 | Tampering | Swapping the sample after approval | Hashes of sample and consent audio stored with the evidence; re-verification on change |
 | Repudiation | "I never consented" | Retained consent evidence (audio + hash + timestamp) for the policy period |
 | Information disclosure | Leaking private voice samples | Clones private to owner; encryption at rest; signed, expiring URLs; access audit |

@@ -19,17 +19,37 @@ measured result.
 
 ### Intelligibility — CER
 
-Character error rate of an **independent ASR** transcribing the
+Character error rate of an **independent Tajik ASR** transcribing the
 synthesized audio against the input text:
 
 ```text
 CER = (substitutions + deletions + insertions) / reference characters
 ```
 
-- The evaluation ASR must differ from the ASR used to clean training
-  data (no circularity). Preferred: a Tajik ASR when one is available;
-  otherwise a model not used in cleaning. If independence is ever
-  compromised, the report says so and human results carry the gate.
+- **Whisper is not used to judge Tajik**: its published FLEURS WER for
+  Tajik is [85.8% (large-v2)](https://arxiv.org/abs/2212.04356)
+  ([ADR 0011](../adr/0011-tajik-asr-and-evaluation.md)).
+- The Tajik ASRs are
+  [alphacep/vosk-model-tajik](https://huggingface.co/alphacep/vosk-model-tajik)
+  and
+  [Peacockery/omni-ctc-300m-tajik](https://huggingface.co/Peacockery/omni-ctc-300m-tajik)
+  (both Apache-2.0). Their published FLEURS Tajik WERs — 12.43% (Vosk)
+  and 17.17% (omni-ctc), reported by the model authors on their cards —
+  set expectations: the Tajik metric floor is high, so small quality
+  differences need paired human CMOS to resolve. **The ASR used for
+  cleaning or rewards is never the ASR used for the reported CER**:
+  one cleans, the other reports; the assignment is fixed per release
+  and recorded in the model card.
+- **The ground-truth CER floor is always published beside our CER**:
+  the evaluation ASR transcribes the reference recordings of the same
+  texts, and that error rate is reported next to the synthesized-audio
+  CER. It separates model errors from ASR errors.
+- **Contamination check before FLEURS numbers are trusted**: both
+  Tajik ASRs were trained on
+  [tajik-asr-corpus-v3](https://huggingface.co/datasets/Peacockery/tajik-asr-corpus-v3),
+  which contains FLEURS `tg_tj` material. FLEURS results are reported
+  only with an explicit contamination check; the golden test set is
+  the primary evaluation.
 - Reported per category (numbers, dates, money, loanwords, izofa,
   names, long sentences), not only as an average.
 
@@ -42,8 +62,12 @@ audio. Used for cloning quality and consent verification calibration.
 ### Quality — UTMOS / DNSMOS (informative only)
 
 Predicted mean opinion score and signal quality. These are screening
-and regression signals, **never release criteria**: they are biased
-against low-resource languages and unseen voices.
+and regression signals, **never release criteria and never training
+rewards or gates** ([ADR 0010](../adr/0010-adapt-permissive-bases.md)):
+they are biased against low-resource languages and unseen voices.
+Published by others: a pre-registered panel of five MOS predictors
+agreed with human rankings on only 1 of 13 same-voice comparisons
+([Spero-1](https://arxiv.org/html/2612.08475v1)).
 
 ### Efficiency — RTF and first-packet latency
 
@@ -56,8 +80,9 @@ against low-resource languages and unseen voices.
 
 ### Rendered audio quality
 
-- ViSQOL plus listening tests for 48 kHz bandwidth extension (must not
-  degrade versus the 24 kHz original).
+- ViSQOL plus a paired listening test that decides between the native
+  48 kHz path and the BWE fallback (neither may degrade versus the
+  base-rate original; [audio quality](../explanation/audio-quality.md)).
 - Mono-compatibility of stereo renders (sum-to-mono check for
   cancellation and level shifts).
 - Loudness conformance (EBU R128 targets).
@@ -97,6 +122,9 @@ annotators. Composition per language (Tajik first):
 
 Published as `multivoice/multivoice-golden-testset-tg` on Hugging Face
 Hub; versioned, with a datasheet. Test items never enter training.
+FLEURS `tg_tj` is evaluation only — never training data for released
+weights — and its numbers require the contamination check described
+above ([ADR 0011](../adr/0011-tajik-asr-and-evaluation.md)).
 
 ## Release gates (initial targets)
 
@@ -104,7 +132,8 @@ A model release requires **all** of:
 
 | Gate | Initial target | Kind |
 |---|---|---|
-| CER on golden set (independent ASR) | ≤ 10% overall, no category > 20% | automatic, initial target |
+| CER on golden set (independent Tajik ASR) | ≤ 10% overall, no category > 20% | automatic, initial target |
+| Ground-truth CER floor | published beside every reported CER | hard requirement |
 | SECS for cloning | ≥ 0.65 cosine vs reference | automatic, initial target |
 | Human MOS | ≥ 3.8 / 5 with native raters | human, release gate |
 | Human SMOS (cloning) | ≥ 3.5 / 5 | human, release gate |
@@ -124,8 +153,8 @@ MOS does not ship.
 - Model release CI runs the eval suite on the golden set; gate failure
   blocks the release workflow
   ([release guide](../how-to/release-to-hugging-face.md)).
-- Frontend changes run golden frontend tests (input → normalized →
-  phonemes) on every PR.
+- Frontend changes run golden frontend tests (input → normalized
+  graphemes → optional pronunciation overrides) on every PR.
 - Cloud rollouts are canary with rollback criteria: CER regression on
   sampled traffic, latency regression, or abuse reports trigger
   rollback to the previous model version.

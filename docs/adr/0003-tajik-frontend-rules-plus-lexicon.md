@@ -1,6 +1,8 @@
 # ADR 0003: Tajik frontend — rules plus lexicon primary
 
-- **Status:** accepted
+- **Status:** accepted — amended by
+  [ADR 0012](0012-graphemes-first-ipa-override.md) (normalized graphemes
+  are the primary model input; IPA G2P is an optional override layer)
 - **Date:** 2026-12-14
 - **Decision-makers:** @jaloliddinsb-a11y (Lead Maintainer)
 - **Consulted:** architecture brief second-opinion review

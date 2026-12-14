@@ -1,6 +1,6 @@
 ---
 title: Audio quality
-description: The audio-render pipeline and quality tiers - honest mono synthesis, 48 kHz bandwidth extension, loudness, and spatial rendering.
+description: The audio-render pipeline and quality tiers - honest mono synthesis, native-first 48 kHz with BWE fallback, loudness, and spatial rendering.
 ---
 
 # Audio quality
@@ -25,8 +25,8 @@ the community the same quality as the hosted service.
 
 ```mermaid
 flowchart LR
-    voc["Vocoder output<br/>24 kHz mono"] --> bwe["Bandwidth extension<br/>24 to 48 kHz"]
-    bwe --> loud["Loudness normalization<br/>EBU R128"]
+    voc["Vocoder output<br/>mono"] --> hr["48 kHz path<br/>native preferred, BWE fallback"]
+    hr --> loud["Loudness normalization<br/>EBU R128"]
     loud --> peak["True-peak limiting"]
     peak --> spatial["Spatial rendering<br/>stereo / binaural / 5.1"]
     spatial --> encode["Encode<br/>WAV / FLAC / MP3 / Opus"]
@@ -35,12 +35,21 @@ flowchart LR
 
 Stages:
 
-1. **Resampling / bandwidth extension (BWE), 24 → 48 kHz.** The base
-   models synthesize at 24 kHz. Paid tiers get 48 kHz either from an
-   own BWE model or from a native 48 kHz vocoder
-   (`multivoice-vocoder-48k`). BWE reconstructs high-frequency content;
-   it does not invent detail that the model never produced, and its
-   quality is measured (ViSQOL and listening tests), not assumed.
+1. **48 kHz: native generation/vocoding preferred, BWE as fallback.**
+   Paid tiers get 48 kHz from a native 48 kHz path where possible
+   ([ADR 0010](../adr/0010-adapt-permissive-bases.md)). Candidates
+   under evaluation: [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2)
+   (Apache-2.0, 48 kHz output) and
+   [BigVGAN-v2 44 kHz](https://huggingface.co/nvidia/bigvgan_v2_44khz_128band_512x)
+   (MIT, resampled to 48 kHz). Bandwidth extension (BWE) from the base
+   synthesis rate is the fallback, not the default. A **paired
+   listening test decides** between the native path and BWE; quality
+   is measured (ViSQOL and listening tests), not assumed. BWE
+   reconstructs high-frequency content; it does not invent detail that
+   the model never produced. The shared vocoder is additionally
+   fine-tuned on mels produced by our own acoustic model, so it renders
+   the acoustic model's actual output distribution
+   ([models](models.md)).
 2. **Loudness normalization (EBU R128)**: −16 LUFS for speech, −14 LUFS
    for social-media targets. Consistent loudness across voices and
    requests.
@@ -78,8 +87,9 @@ response. Defaults are chosen per plan when `audio` is omitted.
 Rendered output is evaluated beyond the base speech metrics
 ([evaluation reference](../reference/evaluation.md)):
 
-- 48 kHz quality: ViSQOL plus listening tests (BWE must not degrade
-  perceived quality versus the 24 kHz original).
+- 48 kHz quality: ViSQOL plus a paired listening test that decides
+  between the native 48 kHz path and the BWE fallback (neither may
+  degrade perceived quality versus the base-rate original).
 - Mono-compatibility: stereo renders are summed to mono and checked
   for cancellation and level shifts.
 - Loudness conformance to the EBU R128 targets.
@@ -95,7 +105,9 @@ Rendered output is evaluated beyond the base speech metrics
 
 ## Related pages
 
-- [Models](models.md) — where the 24 kHz mono signal comes from.
+- [Models](models.md) — where the mono signal comes from (base
+  synthesis rate is a design default of 24 kHz; it follows the adapted
+  base).
 - [Cloud API reference](../reference/cloud-api.md) — the `audio` object
   and format tables.
 - [Use MCP](../how-to/use-mcp.md) — the same `audio` object in the

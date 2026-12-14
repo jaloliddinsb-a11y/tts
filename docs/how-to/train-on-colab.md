@@ -33,13 +33,19 @@ there ([code style](../contributing/code-style.md)):
 | Notebook | Purpose |
 |---|---|
 | `00_setup` | Environment, GPU check, Drive mount |
-| `01_data_prep` | Cleaning pipeline → WebDataset shards |
-| `02_train_vocoder` | Vocoder training |
-| `03_train_flow` | `multivoice-flow` training |
-| `04_distill_flow` | Few-step distillation (4–8 NFE target) |
-| `05_finetune_lm` | `multivoice-lm` fine-tuning (Phase 2) |
-| `06_eval` | Evaluation suite |
+| `01_data_prep` | Cleaning pipeline (Tajik ASR, never Whisper for Tajik) → WebDataset shards |
+| `02_train_vocoder` | Vocoder training, then fine-tuning on mels from our own acoustic model |
+| `03_train_flow` | `multivoice-flow` adaptation from the permissive base (pilot) |
+| `04_distill_flow` | Guidance distillation, ZipVoice style (4–8 NFE target) |
+| `05_finetune_lm` | `multivoice-lm` adaptation (pilot); post-training LoRA SFT → RAFT → optional DPO (Phase 2) |
+| `06_eval` | Evaluation suite (independent Tajik ASR + ground-truth CER floor) |
 | `07_export_onnx` | ONNX/TensorRT export |
+
+Phase 1 training is **adaptation, not from-scratch training**: both
+families start from permissively licensed bases that cleared the
+[licensing gate](../legal/third-party-models.md) and are adapted on the
+same 10–20 h Tajik pilot set
+([ADR 0010](../adr/0010-adapt-permissive-bases.md)).
 
 ## Step 1: Select the GPU runtime
 
@@ -94,8 +100,9 @@ uv run python -m multivoice_models.train --config configs/flow_tg.yaml --resume 
 
 `--resume auto` finds the newest checkpoint in the configured
 checkpoint directory and restores model, optimizer, EMA, RNG state,
-and **data loader position**. On a fresh run it starts from scratch;
-after a disconnect it continues exactly where it stopped.
+and **data loader position**. On a fresh run it starts from the
+configured base checkpoint; after a disconnect it continues exactly
+where it stopped.
 
 ## Step 5: Checkpoint cadence
 
