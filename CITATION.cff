@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "MultiVoice: open multilingual text-to-speech, starting with Tajik"
+type: software
+authors:
+  - name: "The MultiVoice Authors"
+repository-code: "https://github.com/jaloliddinsb-a11y/tts"
+license: Apache-2.0
+version: 0.0.0
+date-released: "2026-12-14"

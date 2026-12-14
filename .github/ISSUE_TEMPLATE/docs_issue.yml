@@ -1,0 +1,41 @@
+name: Documentation issue
+description: Report a docs problem, gap, or translation error.
+labels: ["type/docs", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Docs follow Diátaxis and the guide in
+        docs/contributing/documentation-guide.md. Translation fixes
+        (especially Tajik) are very welcome as direct PRs too.
+  - type: input
+    id: page
+    attributes:
+      label: Page or file
+      description: Path or URL of the affected document.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+      description: Quote the passage if possible.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested fix
+      description: Corrected wording or the content that is missing.
+    validations:
+      required: false
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language of the affected doc
+      options:
+        - English
+        - Russian
+        - Tajik
+    validations:
+      required: true

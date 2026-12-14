@@ -1,0 +1,56 @@
+name: Feature request
+description: Propose a concrete improvement or new capability.
+labels: ["type/feature", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Early-stage ideas belong in Discussions → Ideas. Changes to
+        models, architecture, or the public API need an RFC
+        (rfcs/README.md) — you can still file this issue to start the
+        discussion.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user problem does this solve? Who hits it?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should MultiVoice do? Include API sketches if any.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds or other designs, and why they fall short.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - multivoice-text
+        - multivoice-models
+        - multivoice-server
+        - multivoice-sdk
+        - multivoice-mcp
+        - notebooks / training
+        - docs
+        - other
+    validations:
+      required: true
+  - type: checkboxes
+    id: involvement
+    attributes:
+      label: Involvement
+      options:
+        - label: I am willing to implement this (with guidance).
+          required: false
+        - label: This may need an RFC (model/architecture/public API change).
+          required: false

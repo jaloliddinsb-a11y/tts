@@ -1,0 +1,70 @@
+name: Data contribution
+description: Propose a speech or text dataset for MultiVoice.
+labels: ["type/data", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Data is accepted only with a verified license and, for any
+        voice recordings, documented speaker consent. NC/ND licenses
+        are never accepted for training data of released weights.
+        See CONTRIBUTING.md → Data and model contributions.
+  - type: input
+    id: source
+    attributes:
+      label: Dataset name and source
+      description: Name, URL or provider, and who collected it.
+    validations:
+      required: true
+  - type: dropdown
+    id: license
+    attributes:
+      label: License
+      options:
+        - CC0
+        - CC-BY 4.0
+        - CC-BY-SA 4.0 (needs compatibility review)
+        - Apache-2.0
+        - MIT
+        - BSD
+        - Other (explain below; NC/ND will be rejected)
+    validations:
+      required: true
+  - type: input
+    id: hours
+    attributes:
+      label: Size
+      description: Audio hours (or text size), number of speakers.
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Content and quality
+      description: >-
+        Language/dialect, recording conditions, transcripts, sampling
+        rate, and any known quality issues.
+    validations:
+      required: true
+  - type: textarea
+    id: license-details
+    attributes:
+      label: License evidence and other details
+      description: >-
+        Where the license is stated, provenance, and anything else
+        reviewers should know.
+    validations:
+      required: false
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Consent and license confirmations
+      options:
+        - label: >-
+            Every recorded speaker gave documented consent (signed
+            release or equivalent) allowing this use and release.
+          required: true
+        - label: >-
+            I verified the license and it permits commercial use and
+            derivatives (not NC/ND).
+          required: true

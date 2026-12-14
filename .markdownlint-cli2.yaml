@@ -1,0 +1,9 @@
+# Markdown lint rules — see docs/contributing/documentation-guide.md
+config:
+  default: true
+  MD013: false        # line length is not enforced (documentation guide)
+  MD060: false        # table pipe style is not enforced
+  MD033:
+    allowed_elements: [details, summary, br, img, picture, source]
+ignores:
+  - "CHANGELOG.md"

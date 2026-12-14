@@ -1,0 +1,63 @@
+name: Pronunciation error
+description: Report wrong Tajik pronunciation, stress, or normalization.
+labels: ["type/bug", "area/text", "lang/tajik", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Native-speaker reports are the main way the lexicon improves.
+        Mark stress with `+` before the stressed vowel, e.g.
+        `Муро+дова`. General language questions go to Discussions →
+        Tajik language.
+  - type: textarea
+    id: input-text
+    attributes:
+      label: Tajik input text
+      description: The exact text sent to the model (keep it minimal).
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: Expected pronunciation
+      description: >-
+        Word(s) with stress marked by `+`, or an IPA transcription.
+      placeholder: "Муро+дова"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual pronunciation
+      description: What the model produced (stress mark or IPA).
+    validations:
+      required: true
+  - type: input
+    id: audio-link
+    attributes:
+      label: Audio sample link (optional)
+      description: Link to a sample demonstrating the error.
+    validations:
+      required: false
+  - type: input
+    id: model-version
+    attributes:
+      label: Model / version
+      description: e.g. multivoice-flow vX.Y.Z, or MultiVoice Cloud with the date.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: >-
+        Dialect, loanword origin, or a lexicon rule that would fix it.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmations
+      options:
+        - label: I searched existing pronunciation issues for duplicates.
+          required: true

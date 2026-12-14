@@ -1,0 +1,35 @@
+# Ownership areas per GOVERNANCE.md. Paths are created in later phases;
+# rules for not-yet-existing paths are inert until the paths appear.
+
+* @jaloliddinsb-a11y
+
+# Frontend / text
+/packages/multivoice-text/ @jaloliddinsb-a11y
+
+# Models and training
+/packages/multivoice-models/ @jaloliddinsb-a11y
+/notebooks/ @jaloliddinsb-a11y
+
+# Server
+/packages/multivoice-server/ @jaloliddinsb-a11y
+
+# SDK / MCP
+/packages/multivoice-sdk/ @jaloliddinsb-a11y
+/packages/multivoice-mcp/ @jaloliddinsb-a11y
+
+# Docs
+/docs/ @jaloliddinsb-a11y
+/README.md @jaloliddinsb-a11y
+/README.ru.md @jaloliddinsb-a11y
+/README.tg.md @jaloliddinsb-a11y
+
+# Data / trust & safety
+/RESPONSIBLE_AI.md @jaloliddinsb-a11y
+/MODEL_LICENSE.md @jaloliddinsb-a11y
+/SECURITY.md @jaloliddinsb-a11y
+
+# Process and repo configuration
+/rfcs/ @jaloliddinsb-a11y
+/GOVERNANCE.md @jaloliddinsb-a11y
+/MAINTAINERS.md @jaloliddinsb-a11y
+/.github/ @jaloliddinsb-a11y
