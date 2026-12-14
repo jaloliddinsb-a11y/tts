@@ -1,0 +1,30 @@
+{
+  "test": {
+    "rows": 600,
+    "accepted": 590,
+    "seconds": 8720.94,
+    "accepted_seconds": 8370.36,
+    "flags": {
+      "duration": 10
+    }
+  },
+  "validation": {
+    "rows": 240,
+    "accepted": 234,
+    "seconds": 3412.74,
+    "accepted_seconds": 3196.5,
+    "flags": {
+      "duration": 6
+    }
+  },
+  "train": {
+    "rows": 2298,
+    "accepted": 2292,
+    "seconds": 30957.9,
+    "accepted_seconds": 30758.1,
+    "flags": {
+      "duration": 6
+    }
+  },
+  "prompts": 60
+}
