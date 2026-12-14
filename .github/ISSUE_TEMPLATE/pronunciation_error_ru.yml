@@ -1,0 +1,64 @@
+name: Ошибка произношения (RU)
+description: Сообщите о неправильном таджикском произношении, ударении или нормализации.
+labels: ["type/bug", "area/text", "lang/tajik", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Сообщения носителей языка — главный способ улучшить словарь.
+        Помечайте ударение знаком `+` перед ударным гласным, например
+        `Муро+дова`. Общие вопросы о языке — в Discussions →
+        Tajik language.
+  - type: textarea
+    id: input-text
+    attributes:
+      label: Таджикский исходный текст
+      description: Точный текст, отправленный модели (минимальный фрагмент).
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: Ожидаемое произношение
+      description: >-
+        Слово с ударением через `+` или транскрипция IPA.
+      placeholder: "Муро+дова"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Фактическое произношение
+      description: Что выдала модель (знак ударения или IPA).
+    validations:
+      required: true
+  - type: input
+    id: audio-link
+    attributes:
+      label: Ссылка на аудиопример (необязательно)
+      description: Ссылка на запись, демонстрирующую ошибку.
+    validations:
+      required: false
+  - type: input
+    id: model-version
+    attributes:
+      label: Модель / версия
+      description: например, multivoice-flow vX.Y.Z или MultiVoice Cloud с датой.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Примечания
+      description: >-
+        Диалект, происхождение заимствования или правило словаря,
+        которое исправило бы чтение.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Подтверждения
+      options:
+        - label: Я искал(а) существующие сообщения об ошибках произношения на дубликаты.
+          required: true
