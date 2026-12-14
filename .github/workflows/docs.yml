@@ -31,11 +31,13 @@ jobs:
       - name: Markdown lint
         uses: DavidAnson/markdownlint-cli2-action@v19
         with:
-          globs: "**/*.md"
+          globs: |
+            **/*.md
+            !.venv/**
       - name: Link check (offline, relative links)
         uses: lycheeverse/lychee-action@v2
         with:
-          args: "--offline --no-progress --include-fragments './**/*.md'"
+          args: "--offline --no-progress --include-fragments --exclude-path '(^|/)\\.venv/' './**/*.md'"
           fail: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
