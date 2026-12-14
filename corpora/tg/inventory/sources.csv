@@ -1,0 +1,86 @@
+﻿group,name,checked_url,http,hours,status,detail
+Редакции и передачи,Хазинаи тиллоии Радиои Тоҷикистон,https://www.youtube.com/@ХазинаитиллоииРадиоиТоҷикистон,error,,unavailable,
+Редакции и передачи,Радиои Тоҷикистон,https://radiotoj.tj/?cat=147,200,,page_only,20
+Редакции и передачи,Садои Душанбе,https://sadoidushanbe.tj/,200,,page_only,0
+Редакции и передачи,Радиои Фарҳанг,https://farhangfm.tj/,200,,page_only,0
+Редакции и передачи,Радиои Озодӣ,https://www.ozodi.org/z/17274,200,,page_only,13
+Редакции и передачи,Меҳмони Озодӣ,https://www.ozodi.org/z/17632,200,,page_only,13
+Редакции и передачи,Гапи Озод,https://www.ozodi.org/freetalk,200,,page_only,13
+Редакции и передачи,Рӯзгори муҳоҷир,https://www.ozodi.org/migrantslife,200,,page_only,13
+Редакции и передачи,"Салом, хоҳар",https://www.ozodi.org/hellosister,200,,page_only,13
+Редакции и передачи,Видеоҳои Озодӣ,https://www.ozodi.org/z/643,200,,page_only,13
+Редакции и передачи,YOUR.tj,https://your.tj/tj/podcasts,200,,page_only,0
+Редакции и передачи,Телевизиони Тоҷикистон,https://tvt.tj/,200,,page_only,0
+Редакции и передачи,Сафина,https://safina.tj/,200,,page_only,0
+Редакции и передачи,Ҷаҳоннамо,https://tvt.tj/,200,,page_only,0
+Редакции и передачи,Баҳористон,https://tvt.tj/,200,,page_only,0
+Редакции и передачи,Синамо,https://tvt.tj/,200,,page_only,0
+Редакции и передачи,Варзиш,https://varzishtv.tj/,200,,page_only,0
+Редакции и передачи,Телевизиони Кӯлоб,https://tvkulob.tj/,200,,page_only,0
+Редакции и передачи,Телевизиони Бадахшон,https://tvbadakhshon.tj/,200,,page_only,0
+Редакции и передачи,Asia-Plus,https://asiaplustj.info/tj,200,,page_only,0
+Редакции и передачи,Pressa,https://pressa.tj/,200,,page_only,0
+Редакции и передачи,Диалог,https://dialog.tj/,200,,page_only,0
+Редакции и передачи,Avesta,https://avesta.tj/,200,,page_only,0
+Редакции и передачи,BBC Tajik,https://www.bbc.com/tajik,200,,page_only,0
+Редакции и передачи,Китобҳои Озодӣ,https://www.ozodi.org/z/23080,200,,page_only,3
+Метки Peacockery,quran_tajik,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-quran_tajik?recursive=true,200,138.09776667,youtube_rights_hold,1
+Метки Peacockery,radio_ozodi,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-radio_ozodi?recursive=true,200,109.34560556,youtube_rights_hold,1
+Метки Peacockery,ilm_va_tabiat,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-ilm_va_tabiat?recursive=true,200,99.18988333,youtube_rights_hold,1
+Метки Peacockery,najm_tv,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-najm_tv?recursive=true,200,95.51061667,youtube_rights_hold,2
+Метки Peacockery,dfilm_tj,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-dfilm_tj?recursive=true,200,94.03190000,youtube_rights_hold,2
+Метки Peacockery,samo_tajikistan,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-samo_tajikistan?recursive=true,200,86.75551111,youtube_rights_hold,2
+Метки Peacockery,asiaplus,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-asiaplus?recursive=true,200,76.75252222,youtube_rights_hold,1
+Метки Peacockery,imshab,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-imshab?recursive=true,200,60.28922778,youtube_rights_hold,2
+Метки Peacockery,intellect_online,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-intellect_online?recursive=true,200,43.16119444,youtube_rights_hold,1
+Метки Peacockery,your_tajikistan,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-your_tajikistan?recursive=true,200,27.79426667,youtube_rights_hold,2
+Метки Peacockery,alifbo_afsona,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-alifbo_afsona?recursive=true,200,24.10378333,youtube_rights_hold,1
+Метки Peacockery,hikmat_tv,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-hikmat_tv?recursive=true,200,23.78808333,youtube_rights_hold,1
+Метки Peacockery,aziya_khujand,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-aziya_khujand?recursive=true,200,22.95826111,youtube_rights_hold,2
+Метки Peacockery,ozodagon,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-ozodagon?recursive=true,200,20.20800000,youtube_rights_hold,2
+Метки Peacockery,jahonnamo,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-jahonnamo?recursive=true,200,13.16190000,youtube_rights_hold,1
+Метки Peacockery,avlod_media,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-avlod_media?recursive=true,200,13.02012222,youtube_rights_hold,2
+Метки Peacockery,rasonanigor,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-rasonanigor?recursive=true,200,12.86434444,youtube_rights_hold,2
+Метки Peacockery,kitob_1000,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-kitob_1000?recursive=true,200,11.32052778,youtube_rights_hold,1
+Метки Peacockery,tvt_tojikiston,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-tvt_tojikiston?recursive=true,200,8.65518889,youtube_rights_hold,1
+Метки Peacockery,tv_tajikistan,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-tv_tajikistan?recursive=true,200,8.60288333,youtube_rights_hold,1
+Метки Peacockery,biznes_tj,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-biznes_tj?recursive=true,200,8.27286667,youtube_rights_hold,2
+Метки Peacockery,safina,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-safina?recursive=true,200,8.19445556,youtube_rights_hold,1
+Метки Peacockery,tajik_show,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-tajik_show?recursive=true,200,8.15693889,youtube_rights_hold,2
+Метки Peacockery,alifbo_podcast,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-alifbo_podcast?recursive=true,200,7.55025556,youtube_rights_hold,2
+Метки Peacockery,king_i,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-king_i?recursive=true,200,6.19298333,youtube_rights_hold,2
+Метки Peacockery,modari_mehrubon,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-modari_mehrubon?recursive=true,200,4.60004444,youtube_rights_hold,2
+Метки Peacockery,vashgird,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-vashgird?recursive=true,200,4.53271667,youtube_rights_hold,1
+Метки Peacockery,horeca_podcast,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-horeca_podcast?recursive=true,200,4.49562778,youtube_rights_hold,1
+Метки Peacockery,blogi_tojikon,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-blogi_tojikon?recursive=true,200,2.84667222,youtube_rights_hold,2
+Метки Peacockery,timeless_tales,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-timeless_tales?recursive=true,200,2.59380556,youtube_rights_hold,1
+Метки Peacockery,two_daqiqa,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-two_daqiqa?recursive=true,200,2.28151111,youtube_rights_hold,2
+Метки Peacockery,tafakkur_tv,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-tafakkur_tv?recursive=true,200,1.91820000,youtube_rights_hold,1
+Метки Peacockery,doctor_ibrohim,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-doctor_ibrohim?recursive=true,200,1.61831667,youtube_rights_hold,2
+Метки Peacockery,zabon_omuzishi,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-zabon_omuzishi?recursive=true,200,1.58520556,youtube_rights_hold,1
+Метки Peacockery,muvaffaq_bosh,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-muvaffaq_bosh?recursive=true,200,1.26598333,youtube_rights_hold,1
+Метки Peacockery,puhtupaz,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-puhtupaz?recursive=true,200,1.17623889,youtube_rights_hold,2
+Метки Peacockery,akhbori_tojikiston,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-akhbori_tojikiston?recursive=true,200,1.03562222,youtube_rights_hold,1
+Метки Peacockery,4maghz,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-4maghz?recursive=true,200,0.85587222,youtube_rights_hold,1
+Метки Peacockery,motivshahrom,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-motivshahrom?recursive=true,200,0.12497222,youtube_rights_hold,1
+Метки Peacockery,lobby,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-lobby?recursive=true,200,0.06153889,youtube_rights_hold,1
+Метки Peacockery,lazzatho,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3/tree/3b05a4bb89104c21643081250729595347d1188e/version%3D0/corpus%3Dyoutube-lazzatho?recursive=true,200,0.00945556,youtube_rights_hold,1
+Корпуса,google/fleurs,https://huggingface.co/api/datasets/google/fleurs,200,,evaluation_only,70bb2e84b976b7e960aa89f1c648e09c59f894dd license:cc-by-4.0
+Корпуса,Peacockery/tajik-asr-youtube,https://huggingface.co/api/datasets/Peacockery/tajik-asr-youtube,200,,mixed_sources_hold,1b24e79b852f04584d932ead0cb7f9a82ec0012c license:cc-by-4.0
+Корпуса,Peacockery/tajik-asr-corpus-v3,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v3,200,,mixed_sources_hold,3b05a4bb89104c21643081250729595347d1188e license:cc-by-4.0
+Корпуса,Peacockery/tajik-asr-corpus-v0,https://huggingface.co/api/datasets/Peacockery/tajik-asr-corpus-v0,200,,mixed_sources_hold,cbf2fe12e6f06d54be4464cae2936feec8985e77 license:other
+Корпуса,shunyalabs/tajik-speech-dataset,https://huggingface.co/api/datasets/shunyalabs/tajik-speech-dataset,200,,review_terms,da0da5d43793163df4752fd54ad097fd417f11c6
+Корпуса,muhtasham/tajik-asr-augmented-test,https://huggingface.co/api/datasets/muhtasham/tajik-asr-augmented-test,200,,review_terms,330c18adf596fa48e1b1f6d40ebb704bb041fd3c
+Корпуса,muhtasham/tajik-asr,https://huggingface.co/api/datasets/muhtasham/tajik-asr,200,,request_access,3c082a4edcdc181ef5d808fb6664351013f287bc
+Корпуса,muhtasham/tajik-audio,https://huggingface.co/api/datasets/muhtasham/tajik-audio,200,,request_access,86b3205c1646495997cfc217c035b77804c3d4dd
+Корпуса,SaidzodaEng/tajik-asr,https://huggingface.co/api/datasets/SaidzodaEng/tajik-asr,200,,request_access,587b8c6541cc5d19328456187bed3b76f1dad91d license:other
+Корпуса,SaidzodaEng/tajik-audio,https://huggingface.co/api/datasets/SaidzodaEng/tajik-audio,200,,request_access,fbb9d64d7904cb978a430a69b72b75d538cb3168 license:other
+Корпуса,SaidzodaEng/tajik-asr-ft-data,https://huggingface.co/api/datasets/SaidzodaEng/tajik-asr-ft-data,200,,request_access,34a010a464423ddf24b80c1e65895b54e6cdf711 license:other
+Корпуса,SaidzodaEng/tajik-asr-full-data,https://huggingface.co/api/datasets/SaidzodaEng/tajik-asr-full-data,200,,request_access,8b09388cbd9a99359a5a5d281c8097d040a583c0 license:other
+Корпуса,SaidzodaEng/tajik-tts-diarized,https://huggingface.co/api/datasets/SaidzodaEng/tajik-tts-diarized,200,,request_access,f3246136a8db5ad7a854ef24eb47a6c335e67d31 license:other
+Корпуса,SaidzodaEng/tajik-books-tts-corpus,https://huggingface.co/api/datasets/SaidzodaEng/tajik-books-tts-corpus,200,,request_access,ed7b37228923c2f17a19ce7318823e258893551c license:other
+Корпуса,SaidzodaEng/tajik-audiobooks,https://huggingface.co/api/datasets/SaidzodaEng/tajik-audiobooks,200,,request_access,6e2517f572ebae7492d539cb102ca6839076affd license:other
+Корпуса,SaidzodaEng/tajik-audiobooks-chapters,https://huggingface.co/api/datasets/SaidzodaEng/tajik-audiobooks-chapters,200,,request_access,212b2a08906cc116c76252e68a84abfc3d771eda license:other
+Корпуса,SaidzodaEng/tajik-classic-audiobooks,https://huggingface.co/api/datasets/SaidzodaEng/tajik-classic-audiobooks,200,,noncommercial_excluded,a0ed34f2588cf03fcacf78641352fb116026f14b license:cc-by-nc-4.0
+Корпуса,SaidzodaEng/tajik-law-audio,https://huggingface.co/api/datasets/SaidzodaEng/tajik-law-audio,200,,request_access,550926f8d9d3448dfd13a1aaa1e4c910dba9d3a0 license:other
+Корпуса,Mozilla Common Voice,https://commonvoice.mozilla.org/tg,200,,review_terms,0

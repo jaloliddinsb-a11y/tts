@@ -1,0 +1,6 @@
+﻿dataset,split,expected,read,unique,matching_rows,matching_unique,test_unique
+shunyalabs/tajik-speech-dataset,train,2298,2298,1356,2296,1355,0
+shunyalabs/tajik-speech-dataset,validation,240,240,140,240,140,0
+shunyalabs/tajik-speech-dataset,test,600,600,319,600,319,319
+muhtasham/tajik-asr-augmented-test,train,1200,1200,299,400,99,0
+muhtasham/tajik-asr-augmented-test,test,100,100,92,100,92,92
