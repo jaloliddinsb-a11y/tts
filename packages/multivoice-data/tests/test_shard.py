@@ -9,6 +9,8 @@ import soundfile as sf
 
 from multivoice_data.errors import DataError, ShardError
 from multivoice_data.shard import (
+    ShardIndex,
+    ShardInfo,
     ShardSample,
     read_index,
     read_shard,
@@ -290,8 +292,10 @@ class TestPrefixChangeAndCompleteness:
     def test_reconcile_uses_previous_inventory_safely(self, burst, tmp_path):
         out = tmp_path / "shards"
         old = write_shards(make_samples(burst, count=2), out, prefix="train", max_shard_count=1)
+        left_behind = (out / "train-00000.tar").read_bytes()
         new = write_shards(make_samples(burst, count=1), out, prefix="shard", max_shard_count=1)
-        (out / "train-00000.tar").write_bytes(b"left behind")
+        # Simulate an interrupted cleanup that left a genuine old archive.
+        (out / "train-00000.tar").write_bytes(left_behind)
         outside = tmp_path / "outside.tar"
         outside.write_bytes(b"precious")
         link = out / "train-00001.tar"
@@ -302,6 +306,22 @@ class TestPrefixChangeAndCompleteness:
 
     def _keys(self, burst, count):
         return {s.key for s in make_samples(burst, count=count)}
+
+    def test_previous_index_cannot_delete_foreign_archive(self, burst, tmp_path, caplog):
+        out = tmp_path / "shards"
+        old = write_shards(make_samples(burst, count=1), out, prefix="train", max_shard_count=1)
+        new = write_shards(make_samples(burst, count=1), out, prefix="shard", max_shard_count=1)
+        foreign = out / "notes-00001.tar"
+        foreign.write_bytes(b"someone else's archive")
+        for entry in (
+            ShardInfo("notes-00001.tar", "0" * 64, foreign.stat().st_size, 1),
+            ShardInfo("notes-00001.tar", old.shards[0].sha256, old.shards[0].size_bytes, 1),
+        ):
+            forged = ShardIndex((entry,), 1, entry.size_bytes)
+            with caplog.at_level("WARNING"):
+                assert reconcile_shards(out, new, "shard", previous=forged) == []
+            assert foreign.read_bytes() == b"someone else's archive"
+            assert "notes-00001.tar" in caplog.text
 
     def test_complete_index_verifies(self, burst, tmp_path):
         out = tmp_path / "shards"

@@ -22,6 +22,7 @@ content-and-settings fingerprint for idempotent re-runs.
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import shutil
@@ -38,6 +39,7 @@ from numpy.typing import NDArray
 
 from multivoice_data.errors import DataError, ShardError
 
+_LOG = logging.getLogger(__name__)
 _AUDIO_FORMATS = {"flac": "FLAC", "wav": "WAV"}
 _TAR_OVERHEAD_PER_FILE = 1024
 _MANAGED_SHARD = re.compile(r"[^/\\]+-\d{5,}\.tar")
@@ -208,6 +210,11 @@ def _is_managed_name(name: str, prefix: str) -> bool:
     return number.isdigit() and len(number) >= 5 and Path(name).name == name
 
 
+def _matches_record(path: Path, info: ShardInfo) -> bool:
+    """Return True when a file has the size and sha256 an index recorded."""
+    return path.stat().st_size == info.size_bytes and _sha256_file(path) == info.sha256
+
+
 def reconcile_shards(
     out_dir: Path,
     index: ShardIndex,
@@ -219,10 +226,12 @@ def reconcile_shards(
     The inventory of removable files is the directory listing filtered by
     name: ``<prefix>-NNNNN.tar`` for the current prefix, plus the shards the
     ``previous`` index recorded, so rebuilding under a different prefix
-    still retires the old archives. A name from ``previous`` is trusted only
-    after the same checks as any other: a plain ``<name>-NNNNN.tar``
-    basename, a regular (non-symlink) file whose resolved parent is
-    ``out_dir``. Everything else is left alone. Safe to call on every run,
+    still retires the old archives. A name from ``previous`` is removed only
+    if it is a plain ``<name>-NNNNN.tar`` basename, a regular (non-symlink)
+    file whose resolved parent is ``out_dir``, and its size and sha256 equal
+    the previous index entry (so a stale or forged index cannot name a
+    foreign file); a mismatch is kept and logged. Everything else is left
+    alone. Safe to call on every run,
     which also repairs an interrupted publication.
 
     This function deletes files, so the caller must have established that
@@ -241,19 +250,26 @@ def reconcile_shards(
     if not out_dir.is_dir():
         return []
     keep = {info.name for info in index.shards}
-    retired = {info.name for info in previous.shards} if previous is not None else set()
+    retired = {info.name: info for info in previous.shards} if previous is not None else {}
     root = out_dir.resolve()
     removed: list[str] = []
     for path in sorted(out_dir.iterdir()):
         name = path.name
         if name in keep:
             continue
-        managed = _is_managed_name(name, prefix) or (
-            name in retired and _MANAGED_SHARD.fullmatch(name) is not None
-        )
-        if not managed:
+        recorded = retired.get(name)
+        if not _is_managed_name(name, prefix) and (
+            recorded is None or _MANAGED_SHARD.fullmatch(name) is None
+        ):
             continue
         if path.is_symlink() or not path.is_file() or path.resolve().parent != root:
+            continue
+        if (
+            recorded is not None
+            and not _is_managed_name(name, prefix)
+            and not _matches_record(path, recorded)
+        ):
+            _LOG.warning("keeping %s: it does not match the previous index entry", name)
             continue
         path.unlink()
         removed.append(name)
