@@ -27,6 +27,7 @@ from multivoice_data.shard import (
     ShardSample,
     read_index,
     read_shard,
+    reconcile_shards,
     verify_shards,
     write_shards,
 )
@@ -75,6 +76,7 @@ __all__ = [
     "read_manifest",
     "read_rejections",
     "read_shard",
+    "reconcile_shards",
     "segment",
     "split_by_speaker",
     "verify_shards",

@@ -1,3 +1,4 @@
+import json
 import weakref
 
 import numpy as np
@@ -362,3 +363,69 @@ class TestRegressions:
         assert main(["shard", "--config", str(config)]) == 0
         assert peak <= 2
         assert read_index(tmp_path / "work" / "shards" / "index.json").num_samples == 5
+
+
+class TestSecondReviewRegressions:
+    def test_long_burst_with_one_second_noise_keeps_snr(self, tmp_path, burst, pause):
+        recordings = tmp_path / "recordings"
+        recordings.mkdir()
+        audio = np.concatenate([pause(1.0, 1), burst(8.0, 2), pause(1.0, 3)])
+        sf.write(recordings / "rec.wav", audio, 16000, subtype="PCM_16")
+        text = " ".join([TEXT] * 4)
+        (tmp_path / "transcripts.tsv").write_text(f"rec.wav\tspk\t{text}\n", encoding="utf-8")
+        config = tmp_path / "pipeline.toml"
+        config.write_text(CONFIG, encoding="utf-8")
+        assert main(["run", "--config", str(config)]) == 0
+        accepted = read_manifest(tmp_path / "work" / "accepted.jsonl")
+        assert len(accepted) == 1
+        assert accepted[0].quality is not None
+        assert accepted[0].quality.snr_db > 30.0
+        assert read_rejections(tmp_path / "work" / "rejected.jsonl") == []
+
+    def test_dropped_short_burst_blocks_transcript_inheritance(self, tmp_path, burst, pause):
+        recordings = tmp_path / "recordings"
+        recordings.mkdir()
+        audio = np.concatenate(
+            [pause(0.3, 1), burst(0.15, 2), pause(1.0, 3), burst(1.7, 4), pause(0.3, 5)]
+        )
+        sf.write(recordings / "rec.wav", audio, 16000, subtype="PCM_16")
+        (tmp_path / "transcripts.tsv").write_text(f"rec.wav\tspk\t{TEXT}\n", encoding="utf-8")
+        config = tmp_path / "pipeline.toml"
+        config.write_text(CONFIG + "\n[segment]\nmax_duration_s = 2.0\n", encoding="utf-8")
+        assert main(["segment", "--config", str(config)]) == 0
+        segments = read_manifest(tmp_path / "work" / "segments.jsonl")
+        assert len(segments) == 1
+        assert segments[0].text == ""
+
+    def test_edited_manifest_license_not_served_from_cache(self, tmp_path, clean_utterance):
+        config = _build(tmp_path, clean_utterance, n=1)
+        assert main(["run", "--config", str(config)]) == 0
+        seg_path = tmp_path / "work" / "segments.jsonl"
+        seg_path.write_text(
+            seg_path.read_text(encoding="utf-8").replace("CC0", "CC-BY-4.0"), encoding="utf-8"
+        )
+        assert main(["filter", "--config", str(config)]) == 0
+        accepted = read_manifest(tmp_path / "work" / "accepted.jsonl")
+        assert accepted
+        assert all(u.license == "CC-BY-4.0" for u in accepted)
+
+    def test_cache_hit_repairs_interrupted_cleanup(self, tmp_path, clean_utterance):
+        config = _build(tmp_path, clean_utterance, n=1)
+        assert main(["run", "--config", str(config)]) == 0
+        stale = tmp_path / "work" / "shards" / "shard-00007.tar"
+        stale.write_bytes(b"withdrawn")
+        assert main(["shard", "--config", str(config)]) == 0
+        assert not stale.exists()
+
+    def test_legacy_index_upgrade_cleans_obsolete(self, tmp_path, clean_utterance):
+        config = _build(tmp_path, clean_utterance, n=1)
+        assert main(["run", "--config", str(config)]) == 0
+        shards = tmp_path / "work" / "shards"
+        legacy = json.loads((shards / "index.json").read_text(encoding="utf-8"))
+        del legacy["fingerprint"]
+        (shards / "index.json").write_text(json.dumps(legacy), encoding="utf-8")
+        stale = shards / "shard-00003.tar"
+        stale.write_bytes(b"old")
+        assert main(["shard", "--config", str(config)]) == 0
+        assert not stale.exists()
+        verify_shards(shards / "index.json")

@@ -12,6 +12,7 @@ from multivoice_data.shard import (
     ShardSample,
     read_index,
     read_shard,
+    reconcile_shards,
     verify_shards,
     write_shards,
 )
@@ -211,3 +212,62 @@ class TestReaderRobustness:
         _write_tar(path, [("a.flac", _flac_bytes()), ("a.json", b"[]")])
         with pytest.raises(ShardError, match="JSON object"):
             list(read_shard(path))
+
+
+class TestReconcile:
+    def test_legacy_index_without_fingerprint_is_cleaned(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        first = write_shards(make_samples(burst, count=3), out, max_shard_count=1)
+        assert len(first.shards) == 3
+        legacy = json.loads((out / "index.json").read_text(encoding="utf-8"))
+        del legacy["fingerprint"]
+        (out / "index.json").write_text(json.dumps(legacy), encoding="utf-8")
+        with pytest.raises(ShardError):
+            read_index(out / "index.json")
+        second = write_shards(make_samples(burst, count=1), out, max_shard_count=1)
+        assert {p.name for p in out.glob("*.tar")} == {second.shards[0].name}
+
+    def test_unreadable_index_is_cleaned(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        write_shards(make_samples(burst, count=3), out, max_shard_count=1)
+        (out / "index.json").write_text("not json", encoding="utf-8")
+        second = write_shards(make_samples(burst, count=1), out, max_shard_count=1)
+        assert {p.name for p in out.glob("*.tar")} == {second.shards[0].name}
+
+    def test_malicious_index_path_ignored(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        write_shards(make_samples(burst, count=2), out, max_shard_count=1)
+        victim = tmp_path / "victim.tar"
+        victim.write_text("precious", encoding="utf-8")
+        inside = out / "notes.tar"
+        inside.write_text("mine", encoding="utf-8")
+        index = json.loads((out / "index.json").read_text(encoding="utf-8"))
+        index["shards"][0]["name"] = "../victim.tar"
+        (out / "index.json").write_text(json.dumps(index), encoding="utf-8")
+        with pytest.raises(ShardError, match="basename"):
+            read_index(out / "index.json")
+        write_shards(make_samples(burst, count=1), out, max_shard_count=1)
+        assert victim.read_text(encoding="utf-8") == "precious"
+        assert inside.read_text(encoding="utf-8") == "mine"
+
+    def test_symlinked_managed_name_not_followed(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        write_shards(make_samples(burst, count=1), out, max_shard_count=1)
+        target = tmp_path / "outside.tar"
+        target.write_text("precious", encoding="utf-8")
+        link = out / "shard-00009.tar"
+        link.symlink_to(target)
+        index = read_index(out / "index.json")
+        assert reconcile_shards(out, index) == []
+        assert target.read_text(encoding="utf-8") == "precious"
+
+    def test_interrupted_publication_is_repaired(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        write_shards(make_samples(burst, count=3), out, max_shard_count=1)
+        index = write_shards(make_samples(burst, count=1), out, max_shard_count=1)
+        # Simulate a crash after the index commit but before cleanup.
+        stale = out / "shard-00001.tar"
+        stale.write_bytes(b"withdrawn recording")
+        assert reconcile_shards(out, index) == ["shard-00001.tar"]
+        assert {p.name for p in out.glob("*.tar")} == {i.name for i in index.shards}
+        assert reconcile_shards(out, index) == []

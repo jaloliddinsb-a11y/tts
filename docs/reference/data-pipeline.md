@@ -33,7 +33,8 @@ source, license, and all relevant config values. `shard` skips when
 `index.json` records the current fingerprint (manifest, per-sample audio
 content hashes, and shard settings) and all checksums verify; a rebuild
 writes a complete replacement set to a temporary directory, publishes it,
-and removes obsolete shards it created earlier (never unmanaged files).
+and removes obsolete `shard-NNNNN.tar` files in the shard directory (never other files),
+even on a cache hit and when the previous index is legacy or unreadable.
 `datasheet` regenerates deterministically.
 
 ## Transcripts format
@@ -91,7 +92,7 @@ the datasheet.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `min_duration_s` | float | 1.0 | shorter segments are dropped |
-| `max_duration_s` | float | 15.0 | longer spans are hard-split into equal chunks |
+| `noise_context_s` | float | 0.3 | silence kept around each segment; SNR also uses the original recording's noise floor (stored as `noise_floor_db`); 0 disables the context |
 | `noise_context_s` | float | 0.3 | silence kept around each segment so the SNR estimate reads the noise floor; 0 disables |
 
 ### [quality]

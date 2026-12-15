@@ -55,6 +55,9 @@ class Utterance:
         license: License of the audio (not only the labels).
         quality: Measured quality metrics, once evaluated.
         split: One of train/dev/test, once assigned.
+        noise_floor_db: Noise floor (dB, frame power) measured on the
+            original recording the utterance was cut from; the quality
+            filter uses it for SNR so cutting does not distort the estimate.
     """
 
     id: str
@@ -69,6 +72,7 @@ class Utterance:
     license: str
     quality: QualityMetrics | None = None
     split: str | None = None
+    noise_floor_db: float | None = None
 
     def __post_init__(self) -> None:
         """Validate required fields at construction."""
@@ -114,7 +118,7 @@ class Utterance:
             "split",
         }
         missing = expected - data.keys()
-        unknown = data.keys() - expected
+        unknown = data.keys() - expected - {"noise_floor_db"}
         if missing or unknown:
             raise ManifestError(
                 f"manifest schema mismatch: missing={sorted(missing)} unknown={sorted(unknown)}"
@@ -138,6 +142,11 @@ class Utterance:
             raise ManifestError("field 'sample_rate' must be an integer")
         if data["split"] is not None and not isinstance(data["split"], str):
             raise ManifestError("field 'split' must be a string or null")
+        noise_floor = data.get("noise_floor_db")
+        if noise_floor is not None and (
+            not isinstance(noise_floor, (int, float)) or isinstance(noise_floor, bool)
+        ):
+            raise ManifestError("field 'noise_floor_db' must be a number or null")
         quality: QualityMetrics | None = None
         if data["quality"] is not None:
             if not isinstance(data["quality"], dict):
@@ -156,6 +165,7 @@ class Utterance:
             license=cast(str, data["license"]),
             quality=quality,
             split=data["split"],
+            noise_floor_db=None if noise_floor is None else float(noise_floor),
         )
 
 

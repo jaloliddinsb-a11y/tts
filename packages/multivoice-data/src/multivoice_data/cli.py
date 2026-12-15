@@ -37,8 +37,19 @@ from multivoice_data.manifest import (
     write_manifest,
     write_rejections,
 )
-from multivoice_data.quality import QualityPolicy, evaluate, normalize_text
-from multivoice_data.shard import ShardSample, read_index, verify_shards, write_shards
+from multivoice_data.quality import (
+    QualityPolicy,
+    estimate_noise_floor_db,
+    evaluate,
+    normalize_text,
+)
+from multivoice_data.shard import (
+    ShardSample,
+    read_index,
+    reconcile_shards,
+    verify_shards,
+    write_shards,
+)
 from multivoice_data.vad import EnergyVad, Interval, VadConfig, segment
 from multivoice_text import available_languages, phonemize
 
@@ -391,9 +402,18 @@ def _step_segment(config: PipelineConfig) -> None:
             max_duration_s=config.segment_max_s,
             noise_context_s=config.segment_noise_context_s,
         )
-        complete = len(pieces) == 1 and all(
-            pieces[0].start_s <= iv.start_s and pieces[0].end_s >= iv.end_s for iv in intervals
+        # Coverage is judged against ALL detected speech, including bursts the
+        # minimum-duration filter dropped, so a partial recording never
+        # inherits the full transcript.
+        everything = EnergyVad(replace(config.vad, min_speech_ms=0)).speech_intervals(
+            audio, sample_rate
         )
+        slack = config.vad.padding_ms / 1000.0 + 0.05
+        complete = len(pieces) == 1 and all(
+            pieces[0].start_s <= iv.start_s + slack and pieces[0].end_s >= iv.end_s - slack
+            for iv in everything
+        )
+        noise_floor = estimate_noise_floor_db(audio, sample_rate)
         stem = Path(line.audio).stem
         new: list[Utterance] = []
         files: dict[str, str] = {}
@@ -414,6 +434,7 @@ def _step_segment(config: PipelineConfig) -> None:
                     sample_rate=sample_rate,
                     source=config.source,
                     license=config.license,
+                    noise_floor_db=noise_floor,
                 )
             )
         cache[key] = {"rows": [u.to_dict() for u in new], "files": files}
@@ -466,15 +487,10 @@ def _step_filter(config: PipelineConfig) -> None:
     rejected: list[Rejection] = []
     for index, utterance in enumerate(utterances, start=1):
         audio_path = work / utterance.audio_path
-        key = "filter:" + _content_hash(
-            audio_path.read_bytes(),
-            params,
-            utterance.id.encode("utf-8"),
-            utterance.text.encode("utf-8"),
-            utterance.speaker_id.encode("utf-8"),
-            config.source.encode("utf-8"),
-            config.license.encode("utf-8"),
-        )
+        # The whole manifest row is hashed: filtering copies its provenance
+        # (source, license, speaker, text, noise floor) into the output.
+        row_json = json.dumps(utterance.to_dict(), sort_keys=True, ensure_ascii=False)
+        key = "filter:" + _content_hash(audio_path.read_bytes(), params, row_json.encode("utf-8"))
         cached = cache.get(key)
         if cached is not None and _filter_cache_valid(work, cached):
             row = cast(dict[str, object], cached)
@@ -487,7 +503,12 @@ def _step_filter(config: PipelineConfig) -> None:
         audio, sample_rate = _load_audio(audio_path)
         audio = resample(audio, sample_rate, config.sample_rate)
         result = evaluate(
-            audio, config.sample_rate, utterance.text, config.quality, config.language
+            audio,
+            config.sample_rate,
+            utterance.text,
+            config.quality,
+            config.language,
+            noise_floor_db=utterance.noise_floor_db,
         )
         entry: dict[str, object] = {"accepted": None, "rejected": None, "output": None}
         if result.accepted:
@@ -558,6 +579,9 @@ def _step_shard(config: PipelineConfig) -> None:
             existing = None
         if existing is not None and existing.fingerprint == fingerprint:
             verify_shards(index_path)
+            removed = reconcile_shards(shards_dir, existing)
+            if removed:
+                print(f"shard: removed {len(removed)} obsolete shard files")
             print("shard: up to date (cached)")
             return
 

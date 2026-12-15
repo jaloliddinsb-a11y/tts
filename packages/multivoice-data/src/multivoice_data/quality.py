@@ -122,24 +122,51 @@ def _frame_powers(audio: NDArray[np.float64], sample_rate: int) -> NDArray[np.fl
     return powers
 
 
-def estimate_snr_db(audio: NDArray[np.float64], sample_rate: int) -> float:
+def estimate_noise_floor_db(audio: NDArray[np.float64], sample_rate: int) -> float | None:
+    """Estimate the noise floor of a recording from frame-power percentiles.
+
+    Args:
+        audio: Mono float samples (ideally the whole original recording).
+        sample_rate: Sample rate in Hz.
+
+    Returns:
+        10*log10 of the lower 10th-percentile frame power, or None when
+        fewer than two frames are available.
+    """
+    powers = _frame_powers(audio, sample_rate)
+    if powers.size < 2:
+        return None
+    # Lower rank: linear interpolation at the ~10% silence boundary lifts p10 into speech.
+    p10 = float(np.percentile(powers, 10, method="lower"))
+    return 10.0 * math.log10(p10 + _POWER_EPSILON)
+
+
+def estimate_snr_db(
+    audio: NDArray[np.float64], sample_rate: int, noise_floor_db: float | None = None
+) -> float:
     """Estimate SNR from frame-power percentiles.
 
     Args:
         audio: Mono float samples.
         sample_rate: Sample rate in Hz.
+        noise_floor_db: Noise floor measured on the original recording
+            (see :func:`estimate_noise_floor_db`). When given it replaces
+            the clip's own 10th-percentile power, so a segment cut tight
+            around speech is not penalized for lacking silence.
 
     Returns:
-        10*log10(p90/p10) of frame powers in dB; 0 when fewer than two
+        10*log10(p90/noise) of frame powers in dB; 0 when fewer than two
         frames are available.
     """
     powers = _frame_powers(audio, sample_rate)
     if powers.size < 2:
         return 0.0
-    # Lower rank: linear interpolation at the ~10% silence boundary lifts p10 into speech.
-    p10 = float(np.percentile(powers, 10, method="lower"))
+    if noise_floor_db is None:
+        noise = float(np.percentile(powers, 10, method="lower")) + _POWER_EPSILON
+    else:
+        noise = 10.0 ** (noise_floor_db / 10.0)
     p90 = float(np.percentile(powers, 90))
-    return 10.0 * math.log10((p90 + _POWER_EPSILON) / (p10 + _POWER_EPSILON))
+    return 10.0 * math.log10((p90 + _POWER_EPSILON) / noise)
 
 
 def evaluate(
@@ -148,6 +175,7 @@ def evaluate(
     text: str,
     policy: QualityPolicy | None = None,
     language: str = "tg",
+    noise_floor_db: float | None = None,
 ) -> QualityResult:
     """Evaluate one utterance against the quality policy.
 
@@ -157,6 +185,7 @@ def evaluate(
         text: Raw transcript (normalized internally for the speech rate).
         policy: Acceptance bounds; defaults when omitted.
         language: BCP 47 tag used for text normalization.
+        noise_floor_db: Recording-level noise floor for the SNR estimate.
 
     Returns:
         The acceptance decision, reason codes, and measured metrics.
@@ -172,7 +201,7 @@ def evaluate(
     loudness = approximate_loudness_lufs(audio)
     metrics = QualityMetrics(
         clipping_ratio=float(np.mean(np.abs(audio) >= _CLIPPING_THRESHOLD)),
-        snr_db=estimate_snr_db(audio, sample_rate),
+        snr_db=estimate_snr_db(audio, sample_rate, noise_floor_db),
         loudness_lufs=None if math.isinf(loudness) else loudness,
         silence_ratio=float(np.mean(np.abs(audio) < _SILENCE_THRESHOLD)),
         speech_rate=characters / duration_s,
