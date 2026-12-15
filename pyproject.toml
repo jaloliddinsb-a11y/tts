@@ -33,6 +33,9 @@ convention = "google"
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["D", "RUF001", "RUF002", "RUF003"]
 "packages/multivoice-text/**" = ["RUF001", "RUF002", "RUF003"]
+"scripts/prompt_coverage.py" = ["RUF001", "RUF002", "RUF003"]
+# Bilingual (Russian/English) operator interface.
+"packages/multivoice-recorder/src/multivoice_recorder/{cli,qc,session}.py" = ["RUF001"]
 "**/__init__.py" = ["RUF022"]
 
 [tool.ruff.lint.isort]
@@ -42,6 +45,7 @@ known-first-party = [
     "multivoice_data",
     "multivoice_mcp",
     "multivoice_models",
+    "multivoice_recorder",
     "multivoice_server",
     "multivoice_text",
     "scripts",
@@ -55,16 +59,17 @@ files = [
     "packages/multivoice-models/src",
     "packages/multivoice-audio/src",
     "packages/multivoice-data/src",
+    "packages/multivoice-recorder/src",
     "packages/multivoice-server/src",
     "packages/multivoice-sdk/src",
     "packages/multivoice-mcp/src",
     "scripts",
 ]
 exclude = ["tests/"]
-mypy_path = "packages/multivoice-text/src:packages/multivoice-models/src:packages/multivoice-audio/src:packages/multivoice-data/src:packages/multivoice-server/src:packages/multivoice-sdk/src:packages/multivoice-mcp/src"
+mypy_path = "packages/multivoice-text/src:packages/multivoice-models/src:packages/multivoice-audio/src:packages/multivoice-data/src:packages/multivoice-recorder/src:packages/multivoice-server/src:packages/multivoice-sdk/src:packages/multivoice-mcp/src"
 
 [[tool.mypy.overrides]]
-module = ["soxr", "soundfile", "onnxruntime", "torch", "torchaudio", "torchaudio.functional"]
+module = ["soxr", "soundfile", "sounddevice", "onnxruntime", "torch", "torchaudio", "torchaudio.functional"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -73,10 +78,12 @@ testpaths = [
     "packages/multivoice-models/tests",
     "packages/multivoice-audio/tests",
     "packages/multivoice-data/tests",
+    "packages/multivoice-recorder/tests",
     "packages/multivoice-server/tests",
     "packages/multivoice-sdk/tests",
     "packages/multivoice-mcp/tests",
     "scripts/release/tests",
+    "scripts/tests",
 ]
 addopts = "--import-mode=importlib"
 pythonpath = ["."]
@@ -91,6 +98,7 @@ source = [
     "multivoice_models",
     "multivoice_audio",
     "multivoice_data",
+    "multivoice_recorder",
     "multivoice_server",
     "multivoice",
     "multivoice_mcp",

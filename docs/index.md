@@ -44,6 +44,8 @@ has one mode — explanation, how-to, or reference.
 
 ### Do a task (how-to)
 
+- [Record a pilot voice](how-to/record-a-pilot-voice.md) — studio
+  recording of the Tajik pilot set with immediate quality control.
 - [Train on Colab](how-to/train-on-colab.md) — resumable training on
   Google Colab and rented GPUs.
 - [Add a pronunciation](how-to/add-pronunciation.md) — contribute a
@@ -71,7 +73,8 @@ has one mode — explanation, how-to, or reference.
   [multivoice-lm](model-cards/multivoice-lm.md) (not yet trained).
 - [Data sources](data/sources.md) and the
   [datasheet template](data/datasheet-template.md).
-- [Third-party model provenance](legal/third-party-models.md).
+- [Third-party model provenance](legal/third-party-models.md) and the
+  [speaker release template](legal/speaker-release-template.md).
 - [Architecture decision records](adr/README.md).
 - [Roadmap](roadmap.md).
 

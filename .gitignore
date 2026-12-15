@@ -23,7 +23,19 @@ htmlcov/
 .ipynb_checkpoints/
 
 # Data, checkpoints, weights (never commit; safetensors releases go to the Hub)
-/data/
+/data/*
+# The recording prompt set is source text and is versioned: only the prompt
+# TSVs and Markdown notes under data/recording/ are tracked. Audio, sidecars,
+# session files, and anything else there stay ignored.
+!/data/recording/
+/data/recording/**
+!/data/recording/**/
+!/data/recording/**/*.tsv
+!/data/recording/**/*.md
+
+# Recording sessions live outside the public checkout; if one is created here
+# by mistake, keep takes, manifests, and consent material out of git.
+/recordings/
 /checkpoints/
 *.safetensors
 *.pt

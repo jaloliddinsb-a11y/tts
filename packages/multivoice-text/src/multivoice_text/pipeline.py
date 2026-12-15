@@ -74,8 +74,17 @@ def normalize(text: str, language: str = "tg") -> str:
 
 
 def phonemize(text: str, language: str = "tg") -> list[list[str]]:
-    """Phonemize text with the given language pack."""
-    return get_language(language).phonemize(text)
+    """Normalize text, then return per-word IPA phonemes.
+
+    Args:
+        text: Raw input text; numbers, dates, money, and units are expanded
+            before phonemization, exactly as in ``Frontend.process``.
+        language: BCP 47 language tag.
+
+    Returns:
+        One phoneme list per word of the normalized text, in order.
+    """
+    return Frontend(language).process(text).phonemes
 
 
 def explain(text: str, language: str = "tg") -> str:

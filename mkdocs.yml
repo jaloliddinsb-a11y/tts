@@ -82,6 +82,7 @@ nav:
       - explanation/data-strategy.md
       - explanation/research-basis.md
   - How-to guides:
+      - how-to/record-a-pilot-voice.md
       - how-to/train-on-colab.md
       - how-to/prepare-a-dataset.md
       - how-to/add-pronunciation.md
@@ -104,6 +105,7 @@ nav:
       - data/datasheet-template.md
   - Legal:
       - legal/third-party-models.md
+      - legal/speaker-release-template.md
   - ADRs:
       - adr/README.md
       - adr/0001-record-architecture-decisions.md

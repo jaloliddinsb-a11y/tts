@@ -39,7 +39,12 @@ class LanguagePack(Protocol):
         ...
 
     def phonemize(self, text: str) -> list[list[str]]:
-        """Return per-word lists of IPA phonemes for normalized text."""
+        """Return per-word lists of IPA phonemes for already-normalized text.
+
+        Implementations expect the spoken-form output of ``normalize`` and
+        do not expand numbers, dates, or money themselves; callers with raw
+        text use ``Frontend.process`` or the module-level ``phonemize``.
+        """
         ...
 
     def stress_index(self, word: str) -> int:

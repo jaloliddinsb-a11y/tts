@@ -39,6 +39,9 @@ flowchart TD
 ```
 
 The public API exposes `normalize()`, `phonemize()`, and `explain()`.
+`phonemize()` normalizes its input first, so numbers, dates, and money
+are expanded before phonemization; the `LanguagePack.phonemize`
+interface itself expects already-normalized text.
 `explain()` returns a per-token trace (normalization steps, lexicon
 hits, rules applied, stress assignment) for debugging.
 

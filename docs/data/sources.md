@@ -47,7 +47,8 @@ choices is in [data strategy](../explanation/data-strategy.md).
   stay **blocked** until the underlying audio rights are legally
   reviewed and recorded.
 - **Consent**: every recorded voice needs a signed release form before
-  recording; the consent terms must allow the intended release license.
+  recording ([speaker release template](../legal/speaker-release-template.md));
+  the consent terms must allow the intended release license.
 - **Datasheets**: every used dataset gets a datasheet
   ([template](datasheet-template.md)).
 - **Verification** means: the source exists, the license text is read

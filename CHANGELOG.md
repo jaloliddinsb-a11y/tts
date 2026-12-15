@@ -53,6 +53,20 @@ changelog, and the model repository.
   sha256 index, and generated datasheets with computed statistics.
   Guides: [prepare a dataset](docs/how-to/prepare-a-dataset.md) and
   [data pipeline reference](docs/reference/data-pipeline.md).
+- Pilot-voice recording kit: `multivoice-recorder` (interactive terminal
+  recorder with immediate quality control, resumable sessions, and
+  48 kHz / 24-bit / mono WAV takes with JSON metadata sidecars) and
+  `scripts/prompt_coverage.py` (prompt-set validation plus phoneme,
+  diphone, and stressed-vowel coverage, with greedy subset selection).
+- Tajik recording prompt set under `data/recording/tg` (3,883 original
+  sentences in ten categories, CC0-1.0, draft pending native-speaker
+  review) with a generated coverage report; `.gitignore` keeps
+  recordings and consent material out of the public repository.
+- Recording documentation:
+  [record a pilot voice](docs/how-to/record-a-pilot-voice.md) and the
+  [speaker release template](docs/legal/speaker-release-template.md)
+  (English and Russian; Tajik pending native and legal review), linked
+  from the data strategy, data sources, documentation home, and README.
 
 ### Changed
 
@@ -69,3 +83,8 @@ changelog, and the model repository.
   lists the actual packages plus `multivoice-audio` and `scripts/`, and
   the quickstart is split into "works today" (sync, text frontend,
   tests) and "needs weights (Phase 1)".
+
+### Fixed
+
+- Recorder quality control no longer reports negative trailing silence
+  for takes shorter than one 20 ms analysis frame.
