@@ -63,6 +63,7 @@ plugins:
           paths:
             - packages/multivoice-text/src
             - packages/multivoice-models/src
+            - packages/multivoice-data/src
             - packages/multivoice-server/src
             - packages/multivoice-sdk/src
             - packages/multivoice-mcp/src
@@ -82,6 +83,7 @@ nav:
       - explanation/research-basis.md
   - How-to guides:
       - how-to/train-on-colab.md
+      - how-to/prepare-a-dataset.md
       - how-to/add-pronunciation.md
       - how-to/add-a-language.md
       - how-to/use-the-cloud-api.md
@@ -91,6 +93,7 @@ nav:
       - reference/cloud-api.md
       - reference/openapi.yaml
       - reference/configuration.md
+      - reference/data-pipeline.md
       - reference/evaluation.md
       - reference/glossary.md
   - Model cards:

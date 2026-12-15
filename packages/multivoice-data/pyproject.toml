@@ -1,0 +1,32 @@
+[project]
+name = "multivoice-data"
+version = "0.0.1"
+description = "Speech data pipeline for MultiVoice: segmentation, quality filtering, alignment, WebDataset shards, datasheets"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+authors = [{ name = "The MultiVoice Authors" }]
+dependencies = [
+    "numpy>=2.0",
+    "soundfile>=0.13",
+    "multivoice-audio",
+    "multivoice-text",
+]
+
+[project.optional-dependencies]
+vad = ["onnxruntime>=1.17"]
+align = ["torch>=2.1", "torchaudio>=2.1"]
+
+[project.scripts]
+multivoice-data = "multivoice_data.cli:main"
+
+[tool.uv.sources]
+multivoice-audio = { workspace = true }
+multivoice-text = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/multivoice_data"]

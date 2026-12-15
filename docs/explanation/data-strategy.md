@@ -70,7 +70,7 @@ explains the plan; the live status of every source is in
 flowchart TD
     raw["Raw audio + text"] --> vad["VAD segmentation"]
     vad --> asr["ASR re-transcription<br/>Tajik ASR (cleaning role)"]
-    asr --> align["Forced alignment<br/>MMS CTC aligner (supports Tajik)"]
+    asr --> align["Forced alignment<br/>CTC adapter (caller-supplied model)"]
     align --> cer["CER filter<br/>drop mismatched segments"]
     cer --> quality["Quality filter<br/>DNSMOS / SNR checks"]
     quality --> spk["Speaker clustering"]
@@ -79,6 +79,18 @@ flowchart TD
 
 Design points:
 
+- **The segmentation, quality-filtering, sharding, and datasheet stages
+  are implemented** in the `multivoice-data` package
+  ([prepare a dataset](../how-to/prepare-a-dataset.md),
+  [data pipeline reference](../reference/data-pipeline.md)). The default
+  VAD is a numpy energy + spectral-flatness detector with hysteresis; an
+  optional Silero VAD adapter (MIT) sits behind an extra. Quality filters
+  are typed and report stable reason codes, and every run emits a
+  datasheet whose computed stats are measured and whose human fields are
+  marked for the maintainer. ASR re-transcription and speaker clustering
+  remain planned (Phase 1); until they land, recordings that yield
+  several segments need transcripts attached per segment before
+  filtering.
 - **Whisper is not used for Tajik** — neither to judge Tajik output nor
   to clean Tajik data. Its published FLEURS WER for Tajik is
   [85.8% (large-v2)](https://arxiv.org/abs/2212.04356), which makes its
@@ -106,12 +118,18 @@ Design points:
   [tajik-asr-corpus-v3](https://huggingface.co/datasets/Peacockery/tajik-asr-corpus-v3),
   which contains FLEURS `tg_tj` material. The independent golden test
   set remains the primary evaluation.
-- **Forced alignment uses the MMS CTC aligner**, which supports Tajik,
-  rather than an aligner that does not. The aligner is an internal
-  data-preparation tool (its weights are CC-BY-NC and never ship;
-  MMS-TTS weights are deny-listed —
-  [third-party models](../legal/third-party-models.md)). Alignment
-  quality is spot-checked by native speakers on a sample.
+- **Forced alignment is model-agnostic.** The `CtcForcedAligner`
+  adapter in `multivoice-data` wraps CTC forced alignment and takes any
+  emission model the caller supplies; it ships no weights. The MMS CTC
+  aligner supports Tajik, but its weights are CC-BY-NC: an internal
+  data-preparation tool at most, after explicit legal review, and never
+  in released weights, their training data, or distillation targets
+  ([ADR 0014](../adr/0014-licensing-gate.md),
+  [third-party models](../legal/third-party-models.md)). Permissive
+  Tajik alignment weights are **to be evaluated** — the two Apache-2.0
+  Tajik ASRs above are candidates, with terms and alignment quality
+  verified before use. Alignment quality is spot-checked by native
+  speakers on a sample.
 - **Quality filters are informative, not decisive.** DNSMOS/UTMOS-style
   scores gate obvious junk out of training data, but they are never
   release criteria, rewards, or gates for models.
@@ -121,7 +139,9 @@ Design points:
 - **WebDataset shards** make training I/O sequential and cacheable —
   required for Colab, where shards are copied to local disk at session
   start instead of streamed from Drive
-  ([train on Colab](../how-to/train-on-colab.md)).
+  ([train on Colab](../how-to/train-on-colab.md)). The shard writer,
+  reader, and checksum index are in `multivoice-data`
+  ([data pipeline reference](../reference/data-pipeline.md)).
 
 ## Licensing and consent rules
 

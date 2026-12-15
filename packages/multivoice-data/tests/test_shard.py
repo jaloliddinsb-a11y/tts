@@ -1,0 +1,139 @@
+import hashlib
+import json
+
+import numpy as np
+import pytest
+
+from multivoice_data.errors import DataError, ShardError
+from multivoice_data.shard import (
+    ShardSample,
+    read_index,
+    read_shard,
+    verify_shards,
+    write_shards,
+)
+
+SR = 16000
+
+
+def make_samples(burst, count=3):
+    return [
+        ShardSample(
+            key=f"utt-{i:04d}",
+            audio=burst(0.5, seed=i),
+            sample_rate=SR,
+            metadata={"text": "салом", "index": i},
+            phonemes="s a l o m" if i % 2 == 0 else None,
+        )
+        for i in range(count)
+    ]
+
+
+class TestWriteRead:
+    def test_round_trip_flac(self, burst, tmp_path):
+        samples = make_samples(burst)
+        index = write_shards(samples, tmp_path / "shards", max_shard_count=2)
+        assert len(index.shards) == 2
+        assert index.num_samples == 3
+        recovered = []
+        for info in index.shards:
+            recovered.extend(read_shard(tmp_path / "shards" / info.name))
+        assert [s.key for s in recovered] == [s.key for s in samples]
+        for original, back in zip(samples, recovered, strict=True):
+            np.testing.assert_allclose(back.audio, original.audio, atol=1e-4)
+            assert back.sample_rate == original.sample_rate
+            assert back.metadata == original.metadata
+            assert back.phonemes == original.phonemes
+
+    def test_round_trip_wav(self, burst, tmp_path):
+        samples = make_samples(burst, count=1)
+        index = write_shards(samples, tmp_path / "shards", audio_format="wav")
+        back = list(read_shard(tmp_path / "shards" / index.shards[0].name))
+        assert len(back) == 1
+        np.testing.assert_allclose(back[0].audio, samples[0].audio, atol=1e-4)
+
+    def test_checksums_and_totals(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        index = write_shards(make_samples(burst), out, max_shard_count=2)
+        assert index.total_bytes == sum(i.size_bytes for i in index.shards)
+        for info in index.shards:
+            path = out / info.name
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == info.sha256
+            assert path.stat().st_size == info.size_bytes
+        verify_shards(out / "index.json")
+
+    def test_tampered_shard_fails_verification(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        index = write_shards(make_samples(burst), out)
+        path = out / index.shards[0].name
+        data = bytearray(path.read_bytes())
+        data[len(data) // 2] ^= 0xFF
+        path.write_bytes(bytes(data))
+        with pytest.raises(ShardError):
+            verify_shards(out / "index.json")
+
+    def test_missing_shard_fails_verification(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        index = write_shards(make_samples(burst), out)
+        (out / index.shards[0].name).unlink()
+        with pytest.raises(ShardError):
+            verify_shards(out / "index.json")
+
+    def test_deterministic_bytes(self, burst, tmp_path):
+        samples = make_samples(burst)
+        first = write_shards(samples, tmp_path / "a", max_shard_count=2)
+        second = write_shards(list(reversed(samples)), tmp_path / "b", max_shard_count=2)
+        assert first == second
+        for info_a, info_b in zip(first.shards, second.shards, strict=True):
+            bytes_a = (tmp_path / "a" / info_a.name).read_bytes()
+            bytes_b = (tmp_path / "b" / info_b.name).read_bytes()
+            assert bytes_a == bytes_b
+
+    def test_size_cap_rotates_shards(self, burst, tmp_path):
+        index = write_shards(make_samples(burst), tmp_path / "shards", max_shard_mb=0.005)
+        assert len(index.shards) == 3
+
+    def test_manifest_hash_recorded(self, burst, tmp_path):
+        write_shards(make_samples(burst), tmp_path / "shards", manifest_sha256="abc123")
+        assert read_index(tmp_path / "shards" / "index.json").manifest_sha256 == "abc123"
+
+
+class TestValidation:
+    @pytest.mark.parametrize("key", ["a.b", "a/b", "a\\b", ""])
+    def test_invalid_keys(self, key, burst, tmp_path):
+        sample = ShardSample(key=key, audio=burst(0.1), sample_rate=SR, metadata={})
+        with pytest.raises(ShardError):
+            write_shards([sample], tmp_path / "shards")
+
+    def test_duplicate_keys(self, burst, tmp_path):
+        samples = make_samples(burst, count=1) * 2
+        with pytest.raises(ShardError):
+            write_shards(samples, tmp_path / "shards")
+
+    def test_invalid_format(self, burst, tmp_path):
+        with pytest.raises(DataError):
+            write_shards(make_samples(burst), tmp_path / "shards", audio_format="mp3")
+
+    def test_no_caps(self, burst, tmp_path):
+        with pytest.raises(DataError):
+            write_shards(
+                make_samples(burst), tmp_path / "shards", max_shard_mb=None, max_shard_count=None
+            )
+
+    def test_invalid_index_json(self, tmp_path):
+        path = tmp_path / "index.json"
+        path.write_text("{bad", encoding="utf-8")
+        with pytest.raises(ShardError):
+            read_index(path)
+
+    def test_invalid_index_schema(self, tmp_path):
+        path = tmp_path / "index.json"
+        path.write_text(json.dumps({"shards": []}), encoding="utf-8")
+        with pytest.raises(ShardError):
+            read_index(path)
+
+    def test_empty_samples(self, tmp_path):
+        index = write_shards([], tmp_path / "shards")
+        assert index.num_samples == 0
+        assert index.shards == ()
+        verify_shards(tmp_path / "shards" / "index.json")

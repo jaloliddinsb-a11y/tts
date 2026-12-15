@@ -59,6 +59,9 @@ The code skeleton is in place and tested:
 - `multivoice-audio` implements the open audio-render pipeline
   (resampling, loudness normalization, peak limiting, mono-compatible
   stereo).
+- `multivoice-data` prepares training data: VAD segmentation, quality
+  filtering, speaker-disjoint splits, WebDataset shards, and generated
+  datasheets ([guide](docs/how-to/prepare-a-dataset.md)).
 - `multivoice-server` starts and serves health checks, but `/readyz`
   returns 503 and synthesis returns 501 until weights exist.
 - `multivoice-sdk` and `multivoice-mcp` are clients of the MultiVoice
@@ -105,6 +108,7 @@ packages/
   multivoice-text/     Tajik text frontend: normalization, G2P, stress (works)
   multivoice-models/   model interfaces and configs (no weights yet)
   multivoice-audio/    audio render: resampling, loudness, limiting, stereo
+  multivoice-data/     data pipeline: segment, filter, shard, datasheet
   multivoice-server/   inference server skeleton (synthesis 501 until weights)
   multivoice-sdk/      Python SDK for the MultiVoice Cloud API
   multivoice-mcp/      local MCP server (stdio), client of the Cloud API
