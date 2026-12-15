@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 import pytest
+from mcp.types import CallToolResult
 
 from multivoice.models import (
     AudioOptions,
@@ -207,3 +208,13 @@ def test_build_server_registers_all_tools() -> None:
     registered = asyncio.run(server.list_tools())
     names = {tool.name for tool in registered}
     assert names == {"synthesize", "list_voices", "clone_voice", "get_job", "get_usage"}
+
+
+def test_call_tool_through_server() -> None:
+    client = FakeClient()
+    server = build_server(client)
+    result = asyncio.run(server.call_tool("get_usage", {}))
+    assert isinstance(result, CallToolResult)
+    assert not result.is_error
+    assert result.structured_content["plan"] == "pro"
+    assert client.calls == [("get_usage", {})]

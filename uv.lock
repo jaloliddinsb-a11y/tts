@@ -1338,7 +1338,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
-    { name = "mcp", specifier = ">=1.2,<3" },
+    { name = "mcp", specifier = ">=2.3,<3" },
     { name = "multivoice-sdk", editable = "packages/multivoice-sdk" },
 ]
 

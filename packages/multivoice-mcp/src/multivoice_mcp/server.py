@@ -1,23 +1,23 @@
 """Stdio MCP server wiring: registers the tools over a cloud client."""
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from multivoice import Client
 from multivoice.models import AudioOptions, ModelFamily, VoiceKind
 from multivoice_mcp import tools
 
 
-def build_server(client: tools.CloudClient) -> FastMCP[object]:
+def build_server(client: tools.CloudClient) -> MCPServer[object]:
     """Build the MCP server with all MultiVoice tools registered.
 
     Args:
         client: Cloud API client (multivoice.Client or a test fake).
 
     Returns:
-        A FastMCP server exposing synthesize, list_voices, clone_voice,
+        An MCPServer exposing synthesize, list_voices, clone_voice,
         get_job, and get_usage.
     """
-    server = FastMCP("multivoice")
+    server = MCPServer[object]("multivoice")
 
     def synthesize(
         text: str,
