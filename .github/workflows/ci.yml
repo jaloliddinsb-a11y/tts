@@ -28,16 +28,21 @@ jobs:
       - name: Sync dependencies
         run: |
           if [ -f uv.lock ]; then
-            uv sync --all-packages --extra train --frozen
+            uv sync --all-packages --frozen
           else
-            uv sync --all-packages --extra train
+            uv sync --all-packages
           fi
       - name: Ruff check
         run: uv run ruff check .
       - name: Ruff format check
         run: uv run ruff format --check .
+      # torch is not installed here; the modules that import it are type-checked
+      # (together with their tests) in the train-cpu job. They stay reachable
+      # through imports, so their errors are silenced rather than reported.
       - name: Mypy
-        run: uv run mypy
+        run: >-
+          uv run mypy --follow-imports=silent
+          --exclude 'multivoice_models/(flow/(model|matching|mel|vocoder)|training/(trainer|checkpoint|data))\.py$'
       - name: Pytest with coverage
         run: uv run pytest --cov --cov-report=xml
 
@@ -49,9 +54,10 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+      # The `cpu` extra is `train` with the CPU-only torch wheel (small, no CUDA).
       - name: Sync dependencies (CPU torch)
-        run: uv sync --all-packages --extra train
-      - name: Mypy (train extra)
-        run: uv run --no-sync mypy packages/multivoice-models/src
-      - name: Pytest (train extra, CPU)
+        run: uv sync --all-packages --extra cpu --frozen
+      - name: Mypy (all modules, torch installed)
+        run: uv run --no-sync mypy
+      - name: Pytest (training extra, CPU)
         run: uv run --no-sync pytest packages/multivoice-models/tests

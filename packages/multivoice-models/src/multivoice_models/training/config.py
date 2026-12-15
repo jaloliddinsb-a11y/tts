@@ -8,6 +8,7 @@ Example (all sections except ``[data]`` and ``[checkpoint]`` are optional)::
     eval_every_steps = 50
     eval_samples = 2
     tensorboard = false
+    allow_recipe_change = false   # see "Resuming" below
 
     [model]
     preset = "tiny"          # "tiny" (smoke tests) or "base" (design budget)
@@ -19,6 +20,7 @@ Example (all sections except ``[data]`` and ``[checkpoint]`` are optional)::
     cache_dir = "shard-cache"
     batch_size = 4
     shuffle = true
+    allow_legacy = false     # true only for unindexed / unsplit smoke-test data
 
     [optim]
     max_steps = 1000
@@ -36,6 +38,13 @@ Example (all sections except ``[data]`` and ``[checkpoint]`` are optional)::
     every_steps = 100
     keep_last = 3
 
+Resuming (``--resume``) restores the sampler seed and checks that the
+checkpoint's recipe (seed, batch size, shuffle, gradient accumulation,
+schedule inputs, dataset identity) matches this config; a mismatch is an
+error. Set ``allow_recipe_change = true`` to continue with the new recipe
+on purpose (a changed data order restarts the data position at the start
+of the current epoch).
+
 Training precision follows ``model.precision`` (bf16 on CUDA when
 supported, fp16 + GradScaler fallback, fp32 on CPU).
 """
@@ -46,6 +55,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from multivoice_models._validation import validate_fields
 from multivoice_models.errors import ConfigError
 from multivoice_models.flow.config import FlowConfig
 
@@ -61,6 +71,10 @@ class DataConfig:
             ``shard-cache`` directory next to the source.
         batch_size: Samples per micro-batch (bucketed by mel length).
         shuffle: Shuffle batch order each epoch (seeded, reproducible).
+        allow_legacy: Also accept shards without ``index.json`` and records
+            without a ``split`` field (smoke-test data); pipeline output
+            never needs it. Only the ``train`` split feeds ``train`` and only
+            ``dev`` feeds ``dev``; ``test`` is never read.
     """
 
     train: str
@@ -68,9 +82,11 @@ class DataConfig:
     cache_dir: str | None = None
     batch_size: int = 4
     shuffle: bool = True
+    allow_legacy: bool = False
 
     def __post_init__(self) -> None:
         """Validate the data settings."""
+        validate_fields(self)
         if not self.train:
             raise ConfigError("data.train must be a non-empty path")
         if self.batch_size <= 0:
@@ -105,6 +121,7 @@ class OptimConfig:
 
     def __post_init__(self) -> None:
         """Validate the optimizer settings."""
+        validate_fields(self)
         if self.max_steps <= 0 or self.grad_accum <= 0:
             raise ConfigError("optim.max_steps and optim.grad_accum must be positive")
         if self.lr <= 0.0 or self.clip_grad <= 0.0:
@@ -135,6 +152,7 @@ class CheckpointConfig:
 
     def __post_init__(self) -> None:
         """Validate the checkpoint settings."""
+        validate_fields(self)
         if not self.dir:
             raise ConfigError("checkpoint.dir must be a non-empty path")
         if self.every_steps <= 0 or self.keep_last <= 0:
@@ -156,6 +174,8 @@ class TrainConfig:
         eval_every_steps: Dev eval cadence (requires ``data.dev``).
         eval_samples: Sample mels saved per eval (PNG only if matplotlib exists).
         tensorboard: Write TensorBoard event files when tensorboard is installed.
+        allow_recipe_change: Permit resuming with a recipe that differs from the
+            checkpoint's (otherwise a mismatch is an error).
     """
 
     data: DataConfig
@@ -168,9 +188,11 @@ class TrainConfig:
     eval_every_steps: int = 100
     eval_samples: int = 2
     tensorboard: bool = False
+    allow_recipe_change: bool = False
 
     def __post_init__(self) -> None:
         """Validate the run settings."""
+        validate_fields(self)
         if self.seed < 0:
             raise ConfigError("seed must not be negative")
         if self.log_every_steps <= 0 or self.eval_every_steps <= 0:
@@ -186,6 +208,27 @@ def _check_keys(table: dict[str, Any], known: set[str], section: str) -> None:
         raise ConfigError(f"unknown keys for {section}: {', '.join(sorted(unknown))}")
 
 
+def _table(raw: dict[str, Any], name: str, *, required: bool = False) -> dict[str, Any]:
+    """Return a TOML section as a dict, rejecting scalars and arrays."""
+    if name not in raw:
+        if required:
+            raise ConfigError(f"missing required [{name}] section")
+        return {}
+    value = raw[name]
+    if not isinstance(value, dict):
+        raise ConfigError(f"[{name}] must be a table, got {type(value).__name__}")
+    return dict(value)
+
+
+def _build[T](cls: type[T], table: dict[str, Any], section: str, required: tuple[str, ...]) -> T:
+    """Construct a section dataclass after checking keys and required fields."""
+    _check_keys(table, {f.name for f in dataclasses.fields(cls)}, section)  # type: ignore[arg-type]
+    missing = [key for key in required if key not in table]
+    if missing:
+        raise ConfigError(f"[{section}] is missing required keys: {', '.join(missing)}")
+    return cls(**table)
+
+
 def load_train_config(path: Path) -> TrainConfig:
     """Load and validate a TOML training config.
 
@@ -196,15 +239,24 @@ def load_train_config(path: Path) -> TrainConfig:
         The validated run configuration.
 
     Raises:
-        ConfigError: On unknown keys, an unknown preset, or invalid values.
+        ConfigError: If the file is unreadable or not valid TOML, or on unknown
+            keys, malformed sections, an unknown preset, or invalid values
+            (wrong types, unknown device/precision/sampler names, non-finite
+            numbers).
     """
-    with path.open("rb") as handle:
-        raw = tomllib.load(handle)
+    try:
+        with path.open("rb") as handle:
+            raw = tomllib.load(handle)
+    except OSError as exc:
+        raise ConfigError(f"cannot read config {path}: {exc}") from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
+    sections = ("model", "data", "checkpoint", "optim")
     top = {f.name for f in dataclasses.fields(TrainConfig)}
     unknown = set(raw) - top
     if unknown:
         raise ConfigError(f"unknown top-level keys: {', '.join(sorted(unknown))}")
-    model_table: dict[str, Any] = dict(raw.get("model", {}))
+    model_table = _table(raw, "model")
     preset = model_table.pop("preset", "base")
     if preset == "tiny":
         model = FlowConfig.tiny()
@@ -214,25 +266,19 @@ def load_train_config(path: Path) -> TrainConfig:
         raise ConfigError(f"unknown model preset {preset!r}; expected 'tiny' or 'base'")
     if "family" in model_table:
         raise ConfigError("model.family is fixed to multivoice-flow")
-    if "speaker_prompt_seconds" in model_table:
-        model_table["speaker_prompt_seconds"] = tuple(model_table["speaker_prompt_seconds"])
     model_fields = {f.name for f in dataclasses.fields(FlowConfig)}
     _check_keys(model_table, model_fields, "model")
-    model = dataclasses.replace(model, **model_table)
-    data_fields = {f.name for f in dataclasses.fields(DataConfig)}
-    ckpt_fields = {f.name for f in dataclasses.fields(CheckpointConfig)}
-    optim_fields = {f.name for f in dataclasses.fields(OptimConfig)}
-    data_table = dict(raw.get("data", {}))
-    checkpoint_table = dict(raw.get("checkpoint", {}))
-    optim_table = dict(raw.get("optim", {}))
-    _check_keys(data_table, data_fields, "data")
-    _check_keys(checkpoint_table, ckpt_fields, "checkpoint")
-    _check_keys(optim_table, optim_fields, "optim")
-    rest = {k: v for k, v in raw.items() if k not in ("model", "data", "checkpoint", "optim")}
+    try:
+        model = dataclasses.replace(model, **model_table)
+    except TypeError as exc:  # pragma: no cover - guarded by _check_keys
+        raise ConfigError(f"invalid [model] section: {exc}") from exc
+    rest = {k: v for k, v in raw.items() if k not in sections}
     return TrainConfig(
-        data=DataConfig(**data_table),
-        checkpoint=CheckpointConfig(**checkpoint_table),
-        optim=OptimConfig(**optim_table),
+        data=_build(DataConfig, _table(raw, "data", required=True), "data", ("train",)),
+        checkpoint=_build(
+            CheckpointConfig, _table(raw, "checkpoint", required=True), "checkpoint", ("dir",)
+        ),
+        optim=_build(OptimConfig, _table(raw, "optim"), "optim", ()),
         model=model,
         **rest,
     )

@@ -111,6 +111,18 @@ tests, and the `base` preset records the from-scratch design budget
   [ADR 0002](../adr/0002-hybrid-model-family.md)
   (`FlowConfig.duration_predictor`) belongs to the adapted Phase 1
   base; the skeleton rejects `duration_predictor=True`.
+- **Frame positions: fixed sinusoidal, absolute.** The acoustic DiT
+  adds sinusoidal frame-position features after the input projection.
+  Without them every filler frame looks the same (up to the noisy mel),
+  so the velocity field would be permutation-equivariant over the
+  filler region and could not tell early from late frames; the flow
+  time step is shared by the whole utterance and cannot help. Absolute
+  sinusoids were chosen over RoPE because they add no parameters,
+  mirror the text encoder, leave the attention blocks untouched, and
+  keep padding invariance: positions count from the first frame, padded
+  keys are masked, and the phoneme prefix and the filler region are
+  anchored to the utterance start in the same way during training and
+  sampling. A regression test pins the behavior with non-zero weights.
 - **DiT blocks** use adaptive LayerNorm conditioned on the flow time
   step, with one shared modulation network plus per-block learned
   offsets (adaLN-single) to keep the compact preset small.
@@ -121,7 +133,13 @@ tests, and the `base` preset records the from-scratch design budget
 - **Objective and sampler**: optimal-transport conditional flow
   matching (`x_t = (1 - (1 - σ_min) t) x0 + t x1`, velocity target),
   classifier-free guidance dropout of the text condition, and an
-  Euler/midpoint ODE sampler with configurable steps.
+  Euler/midpoint ODE sampler. `FlowConfig.nfe` is a budget of velocity
+  evaluations: Euler spends one per solver step and midpoint two, so
+  midpoint integrates `nfe // 2` steps (`solver_steps` converts; midpoint
+  needs an even `nfe`). Guidance doubles the batch, not the count.
+  Sampling takes per-example frame lengths; frames past an example's
+  length are masked and returned as zeros. The dev loss is the total
+  squared error over the total number of valid mel elements.
 - **Mel front end**: pure-torch log-mel (`torch.stft` + an HTK-style
   mel filterbank), parameters from the config; no torchaudio
   dependency.
@@ -133,7 +151,60 @@ tests, and the `base` preset records the from-scratch design budget
 
 The trainer (`multivoice_models.training`) is resumable with
 safetensors checkpoints ([ADR 0008](../adr/0008-safetensors-only-checkpoints.md));
-see [train on Colab](../how-to/train-on-colab.md).
+see [train on Colab](../how-to/train-on-colab.md). Its consistency rules:
+
+- **Accumulation.** One optimizer step consumes exactly `grad_accum`
+  micro-batches; the group counter is independent of the epoch cursor,
+  so accumulation carries across epoch boundaries and epochs shorter
+  than `grad_accum` still progress.
+- **Stops and interrupts.** SIGTERM and the first SIGINT only request a
+  stop, honored at the next optimizer-step boundary, where no gradient
+  is pending; the final checkpoint is written there. A second signal, or
+  any exception, aborts without saving, leaving the last committed
+  checkpoint intact. Evaluation swaps in the EMA weights inside
+  `try`/`finally` and always restores the live weights and the mode.
+- **Checkpoints.** A step directory is written to a hidden temporary
+  directory, fsynced, and renamed into place; committed directories are
+  never rewritten (saving a committed step is a no-op). `state.json`
+  records every file's size, discovery accepts only complete
+  directories, and pruning touches only complete, canonically named
+  ones. A new best dev loss is committed immediately, and the previous
+  best is kept until its successor is published.
+- **Skipped steps.** A step with non-finite gradients (an fp16 overflow
+  the GradScaler skips, or NaN/Inf without a scaler) changes nothing:
+  the step counter, EMA, and learning-rate schedule do not advance. The
+  full GradScaler state is stored in `state.json`.
+- **Recipe.** Checkpoints record the seed, batch size, shuffle,
+  accumulation, schedule inputs, optimizer hyperparameters, and the
+  dataset identity (the shard index fingerprint when the data came from
+  the pipeline, plus sample count and a digest of the lengths). Resuming
+  with a different recipe is an error naming the differing fields;
+  `allow_recipe_change = true` continues on purpose (a changed data
+  order restarts at the start of the current epoch).
+
+### Installing torch
+
+The training code needs the `train` extra of `multivoice-models`. It
+takes torch from PyPI, which gives CUDA wheels on Linux and is what a
+Colab or rented-GPU session should use:
+
+```bash
+uv sync --all-packages --extra train
+# or, without uv:
+pip install "multivoice-models[train]"
+```
+
+For another CUDA version install torch first from its index, for
+example `pip install torch --index-url https://download.pytorch.org/whl/cu128`,
+and then the package. The `cpu` extra is the same set of packages with
+the CPU-only torch wheel from the PyTorch index; CI and laptops use it
+(`uv sync --all-packages --extra cpu`). The two extras are mutually
+exclusive in the lockfile, so pick one. Without either, `import
+multivoice_models` still works and the torch modules are simply not
+importable; CI type-checks them in the CPU job. With `device = "auto"`
+the trainer falls back to CPU when CUDA is unavailable and logs the
+device it picked, so check that line (or `torch.cuda.is_available()`)
+before a long run.
 
 ## multivoice-lm — premium expressiveness and cloning
 

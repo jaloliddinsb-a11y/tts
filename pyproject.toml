@@ -19,15 +19,12 @@ dev = [
 [tool.uv.workspace]
 members = ["packages/*"]
 
+# CPU-only torch wheels, selected only by the `cpu` extra of multivoice-models
+# (CI and laptops). The `train` extra takes torch from PyPI (CUDA on Linux).
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
-
-[tool.uv.sources]
-torch = [
-    { index = "pytorch-cpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
-]
 
 [tool.ruff]
 line-length = 100

@@ -52,6 +52,22 @@ def test_presets_use_filler_tokens() -> None:
         {"win_length": 2048},
         {"fmin": -1.0},
         {"fmax": 24000.0},
+        {"n_fft": 1023},
+        {"fmin": 12000.0},
+        {"fmin": 13000.0},
+        {"fmin": 9000.0, "fmax": 8000.0},
+        {"sampler": "midpoint", "nfe": 7},
+        {"sampler": "midpoint", "nfe": 1},
+        {"sampler": "rk4"},
+        {"precision": "fp64"},
+        {"dit_layers": "4"},
+        {"dit_layers": True},
+        {"nfe": 4.0},
+        {"cfg_text": float("nan")},
+        {"ema_decay": float("inf")},
+        {"streaming": 1},
+        {"language": 5},
+        {"speaker_prompt_seconds": (1.0,)},
         {"text_layers": 0},
         {"ffn_mult": 0},
         {"sigma_min": 1.0},
@@ -61,3 +77,11 @@ def test_presets_use_filler_tokens() -> None:
 def test_new_field_validation(overrides: dict[str, object]) -> None:
     with pytest.raises(ConfigError):
         FlowConfig(**overrides)
+
+
+def test_valid_overrides_are_accepted_and_normalized() -> None:
+    config = FlowConfig(fmin=0, fmax=8000, speaker_prompt_seconds=[2, 9], sampler="midpoint")
+    assert config.fmax == 8000.0
+    assert isinstance(config.fmin, float)
+    assert config.speaker_prompt_seconds == (2.0, 9.0)
+    assert FlowConfig(fmin=11999.0).fmax is None

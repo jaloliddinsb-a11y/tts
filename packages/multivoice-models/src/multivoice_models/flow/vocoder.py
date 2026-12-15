@@ -15,7 +15,7 @@ import torch
 from multivoice_models.base import AudioChunk
 from multivoice_models.errors import ConfigError, DataError
 from multivoice_models.flow.config import FlowConfig
-from multivoice_models.flow.mel import mel_filterbank
+from multivoice_models.flow.mel import center_pad, mel_filterbank
 
 
 class GriffinLimVocoder:
@@ -91,12 +91,12 @@ class GriffinLimVocoder:
                 length=n_samples,
             )
             rebuilt = torch.stft(
-                wav,
+                center_pad(wav, cfg.n_fft),
                 n_fft=cfg.n_fft,
                 hop_length=cfg.hop_length,
                 win_length=cfg.win_length,
                 window=self._window,
-                center=True,
+                center=False,
                 return_complex=True,
             )
             spec = torch.polar(magnitude, rebuilt.angle())

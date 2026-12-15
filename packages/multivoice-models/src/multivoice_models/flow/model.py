@@ -16,6 +16,14 @@ claims. Concrete choices where the docs leave room:
 - The phoneme encoder is a small pre-norm transformer over token
   embeddings; the ``text_encoder`` config name describes the Phase 1
   design, not this skeleton.
+- The acoustic DiT adds fixed sinusoidal absolute frame positions to the
+  input projection. Without them every filler frame (all frames past
+  the phoneme prefix) is identical up to the noisy mel, so the velocity
+  field would be permutation-equivariant over the filler region and
+  could not tell early from late frames. Absolute sinusoids were chosen
+  over RoPE because they are parameter-free, mirror the text encoder,
+  keep padding invariance (positions count from the first frame and
+  padded keys are masked), and need no change to the attention blocks.
 - Speaker conditioning accepts an optional global speaker embedding;
   the speaker prompt encoder is out of scope for the skeleton.
 """
@@ -232,12 +240,23 @@ class FlowModel(nn.Module):
         """Return the total number of trainable parameters."""
         return sum(p.numel() for p in self.parameters())
 
-    def _expand_text(self, text: Tensor, lengths: Tensor, n_frames: int) -> Tensor:
-        """Place encoded phonemes in the first frames; fill the rest with filler."""
-        _, length, _ = text.shape
-        if length > n_frames:
+    def _expand_text(
+        self,
+        text: Tensor,
+        lengths: Tensor,
+        frame_lengths: Tensor,
+        n_frames: int,
+    ) -> Tensor:
+        """Place encoded phonemes in the first frames; fill the rest with filler.
+
+        Raises:
+            DataError: If any example has more phonemes than valid mel frames.
+        """
+        if bool((lengths > frame_lengths.clamp(max=n_frames)).any()):
             raise DataError("phoneme sequence is longer than the mel; cannot expand with filler")
-        padded = F.pad(text, (0, 0, 0, n_frames - length))
+        # Valid tokens fit in n_frames (checked above), so only padding is trimmed.
+        text = text[:, :n_frames]
+        padded = F.pad(text, (0, 0, 0, n_frames - text.shape[1]))
         positions = torch.arange(n_frames, device=text.device)[None, :, None]
         mask = positions < lengths[:, None, None]
         return torch.where(mask, padded, self.filler)
@@ -258,16 +277,22 @@ class FlowModel(nn.Module):
             t: Flow time in [0, 1], shape (B,).
             tokens: Phoneme token ids, shape (B, L).
             token_lengths: Valid token counts, shape (B,); zero drops the text.
-            frame_lengths: Valid mel frame counts, shape (B,).
+            frame_lengths: Valid mel frame counts, shape (B,); every
+                ``token_lengths[i]`` must be at most ``frame_lengths[i]``.
             speaker: Optional global speaker embedding, shape (B, hidden).
 
         Returns:
             Velocity prediction of shape (B, T, mel_bins).
+
+        Raises:
+            DataError: If an example has more phonemes than valid frames.
         """
         _, n_frames, _ = x_t.shape
         text = self.text_encoder(tokens, token_lengths)
-        cond = self._expand_text(text, token_lengths, n_frames)
+        cond = self._expand_text(text, token_lengths, frame_lengths, n_frames)
         h = cast(Tensor, self.in_proj(torch.cat([x_t, cond], dim=-1)))
+        frame_positions = torch.arange(n_frames, device=x_t.device, dtype=torch.float32)
+        h = h + _sinusoidal_embedding(frame_positions, self.hidden).to(h.dtype)[None, :, :]
         c = cast(Tensor, self.time_mlp(_sinusoidal_embedding(t * 1000.0, self.hidden)))
         if speaker is not None:
             c = c + cast(Tensor, self.speaker_proj(speaker))

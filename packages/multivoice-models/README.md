@@ -22,8 +22,17 @@ adaptation pilot.
 - `lm/config.py` — `LmConfig` (multivoice-lm, Phase 2).
 
 Importing `multivoice_models` never imports torch; torch code lives in
-modules imported only when used, behind the optional `train` extra
-(`uv sync --all-packages --extra train`). Defaults follow
+modules imported only when used, behind the optional extras:
+
+- `train` — torch from PyPI (CUDA wheels on Linux): use it on Colab and
+  rented GPUs (`uv sync --all-packages --extra train`, or
+  `pip install "multivoice-models[train]"`). For another CUDA version
+  install torch first from the matching PyTorch index.
+- `cpu` — the same packages with the CPU-only torch wheel, for CI and
+  laptops (`uv sync --all-packages --extra cpu`). Mutually exclusive
+  with `train`.
+
+Defaults follow
 `docs/reference/configuration.md`; architecture sizes are design
 budgets from `docs/explanation/models.md`.
 

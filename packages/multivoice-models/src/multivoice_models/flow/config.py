@@ -7,6 +7,7 @@ design budgets (docs/explanation/models.md), not tuned values.
 from dataclasses import dataclass
 from typing import Literal, Self
 
+from multivoice_models._validation import validate_fields
 from multivoice_models.errors import ConfigError
 
 
@@ -25,17 +26,22 @@ class FlowConfig:
         text_encoder: Phoneme encoder architecture.
         duration_predictor: Explicit durations for exact length control.
         speaker_prompt_seconds: Min/max reference prompt length.
-        nfe: Flow steps at inference (distilled target range 4-8).
+        nfe: Velocity-field evaluations per sample at inference (distilled target
+            range 4-8). Euler spends one evaluation per solver step, midpoint two,
+            so midpoint integrates ``nfe // 2`` steps and requires an even ``nfe``.
+            Classifier-free guidance doubles the batch, not the count.
         cfg_text: Classifier-free guidance scale on text.
         cfg_speaker: Classifier-free guidance scale on speaker.
         streaming: Chunked sentence streaming with overlap-add.
         precision: Training/inference precision.
         ema_decay: EMA decay; EMA weights are used for eval and release.
-        n_fft: STFT window size of the log-mel front end.
+        n_fft: STFT size of the log-mel front end (even, so that centered
+            frames number ``samples // hop_length + 1``).
         hop_length: STFT hop of the log-mel front end, in samples.
         win_length: STFT analysis window length, in samples.
         fmin: Lowest mel filterbank frequency in Hz.
-        fmax: Highest mel filterbank frequency in Hz; None means Nyquist.
+        fmax: Highest mel filterbank frequency in Hz; None means Nyquist. Must
+            lie above ``fmin`` (the effective Nyquist applies when None).
         text_layers: Phoneme encoder transformer depth.
         ffn_mult: Feed-forward expansion factor in transformer blocks.
         sigma_min: OT-path noise floor in x_t = (1 - (1 - sigma_min) t) x0 + t x1.
@@ -71,7 +77,8 @@ class FlowConfig:
     sampler: Literal["euler", "midpoint"] = "euler"
 
     def __post_init__(self) -> None:
-        """Validate the configuration values."""
+        """Validate field types, then the value ranges."""
+        validate_fields(self)
         if self.sample_rate <= 0 or self.mel_bins <= 0:
             raise ConfigError("sample_rate and mel_bins must be positive")
         if self.dit_layers <= 0 or self.dit_hidden <= 0 or self.dit_heads <= 0:
@@ -87,12 +94,19 @@ class FlowConfig:
             raise ConfigError("speaker_prompt_seconds must be a positive (min, max) pair")
         if self.n_fft <= 0 or self.hop_length <= 0 or self.win_length <= 0:
             raise ConfigError("n_fft, hop_length, and win_length must be positive")
+        if self.n_fft % 2 != 0:
+            raise ConfigError("n_fft must be even")
         if self.win_length > self.n_fft:
             raise ConfigError("win_length must not exceed n_fft")
         if self.fmin < 0.0:
             raise ConfigError("fmin must not be negative")
-        if self.fmax is not None and not self.fmin < self.fmax <= self.sample_rate / 2:
+        nyquist = self.sample_rate / 2
+        if self.fmax is not None and not self.fmin < self.fmax <= nyquist:
             raise ConfigError("fmax must be in (fmin, sample_rate / 2]")
+        if self.fmax is None and not self.fmin < nyquist:
+            raise ConfigError("fmin must be below the Nyquist frequency (sample_rate / 2)")
+        if self.sampler == "midpoint" and (self.nfe < 2 or self.nfe % 2 != 0):
+            raise ConfigError("the midpoint sampler spends two evaluations per step; use even nfe")
         if self.text_layers <= 0 or self.ffn_mult <= 0:
             raise ConfigError("text_layers and ffn_mult must be positive")
         if not 0.0 <= self.sigma_min < 1.0:

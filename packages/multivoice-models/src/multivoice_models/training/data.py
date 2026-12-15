@@ -1,22 +1,33 @@
 """Dataset loading for the flow skeleton: JSONL manifests and tar shards.
 
-Requires the ``train`` extra (torch, soundfile). Shards follow the
-WebDataset layout: ``{key}.wav`` or ``{key}.flac`` plus ``{key}.json``
-with ``text`` (or pre-phonemized ``phonemes``) and optional ``speaker``.
-Shard members are extracted to a cache directory once; audio is decoded
-with soundfile and must already match the config sample rate (upstream
-resampling belongs to the data pipeline). Mels are precomputed in memory
-at dataset build time, which fits smoke tests and pilot shards; streaming
-decode is a later optimization.
+Requires the ``train`` extra (torch, soundfile, multivoice-data). The
+authoritative shard source is the ``multivoice-data`` pipeline output: a
+directory with ``index.json``, whose listed archives are read in index
+order after checksum verification (see ``training.shards``). Members are
+``{key}.flac|wav``, ``{key}.json`` and an optional ``{key}.phonemes.txt``;
+the metadata carries ``text``/``normalized_text``, ``speaker_id`` and
+``split``. JSONL manifests use ``audio_path`` (pipeline) or ``audio``
+(simple format) plus the same metadata fields.
+
+Training text is always re-phonemized from ``normalized_text`` (else
+``text``) with the same frontend as inference, so training and inference
+share word boundaries (``<space>``); the ``.phonemes.txt`` sidecar is
+recognized but not used for encoding. Only explicitly requested splits
+are loaded: ``train`` for training, ``dev`` for evaluation, never
+``test``. Audio is decoded with soundfile and must already match the
+config sample rate (upstream resampling belongs to the data pipeline).
+Mels are precomputed in memory at dataset build time, which fits smoke
+tests and pilot shards; streaming decode is a later optimization.
 """
 
 import io
 import json
+import logging
 import random
 import tarfile
-from collections.abc import Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Self, cast
 
 import soundfile as sf
@@ -26,10 +37,17 @@ from torch import Tensor
 from multivoice_models.errors import DataError
 from multivoice_models.flow.config import FlowConfig
 from multivoice_models.flow.mel import MelSpectrogram, mel_frames
+from multivoice_models.training.shards import ExtractedSample, extract_shard, resolve_shards
 from multivoice_models.training.vocab import Vocab
 from multivoice_text import Frontend
 
+logger = logging.getLogger(__name__)
+
 _AUDIO_EXTS = (".wav", ".flac")
+TRAIN_SPLIT = "train"
+DEV_SPLIT = "dev"
+_LOADABLE_SPLITS = frozenset({TRAIN_SPLIT, DEV_SPLIT})
+_KNOWN_SPLITS = frozenset({TRAIN_SPLIT, DEV_SPLIT, "test"})
 
 
 @dataclass(frozen=True)
@@ -39,9 +57,10 @@ class Utterance:
     Attributes:
         key: Unique sample key (shard stem plus member key for shards).
         audio_path: Decoded-audio source path (wav or flac).
-        text: Raw text; used when ``phonemes`` is empty.
-        phonemes: Optional pre-phonemized IPA sequence from the language pack.
-        speaker: Speaker identifier; carried for the future speaker encoder.
+        text: Text to phonemize: ``normalized_text`` when present, else ``text``.
+        phonemes: Optional pre-phonemized IPA sequence (simple manifests only).
+        speaker: Speaker identifier (``speaker_id``, legacy ``speaker``).
+        split: ``train``/``dev``/``test`` from the producer; None when absent.
     """
 
     key: str
@@ -49,14 +68,29 @@ class Utterance:
     text: str = ""
     phonemes: tuple[str, ...] = ()
     speaker: str = ""
+    split: str | None = None
+
+
+class UtteranceList(list[Utterance]):
+    """Utterances plus the identity of the data they came from.
+
+    Attributes:
+        fingerprint: ``fingerprint`` of the verified shard ``index.json``;
+            None for JSONL manifests and unindexed (legacy) shards.
+    """
+
+    def __init__(self, items: Iterable[Utterance] = (), *, fingerprint: str | None = None) -> None:
+        """Store the utterances and the dataset fingerprint."""
+        super().__init__(items)
+        self.fingerprint = fingerprint
 
 
 @dataclass(frozen=True)
 class ShardSample:
-    """One sample to write into a tar shard.
+    """One sample to write into a legacy (unindexed) tar shard.
 
     Attributes:
-        key: Member key; must not contain path separators.
+        key: Member key; no dots or path separators.
         audio: Encoded audio bytes (wav or flac).
         audio_ext: ``.wav`` or ``.flac``.
         metadata: JSON sidecar contents (text/phonemes/speaker).
@@ -68,18 +102,32 @@ class ShardSample:
     metadata: dict[str, object]
 
 
-def load_manifest(path: Path) -> list[Utterance]:
-    """Read a JSONL manifest with ``audio``, ``text``/``phonemes``, ``speaker``.
+def load_manifest(
+    path: Path,
+    *,
+    splits: Collection[str] = (TRAIN_SPLIT,),
+    allow_unsplit: bool = False,
+) -> UtteranceList:
+    """Read a JSONL manifest of utterances for the requested splits.
+
+    Each line carries ``audio_path`` (pipeline manifests) or ``audio``,
+    ``text``/``normalized_text`` or ``phonemes``, ``speaker_id`` or
+    ``speaker``, and ``split``.
 
     Args:
         path: Manifest path; relative audio paths resolve against its parent.
+        splits: Splits to keep; ``train`` and/or ``dev`` (``test`` is refused).
+        allow_unsplit: Keep records without ``split`` (legacy manifests),
+            with a warning; otherwise they are an error.
 
     Returns:
-        Utterances in file order.
+        Utterances in file order, fingerprint None.
 
     Raises:
-        DataError: On malformed lines or missing files.
+        DataError: On malformed lines, missing files, a forbidden split
+            request, records without ``split``, or no matching records.
     """
+    selection = _Selection.create(splits, allow_unsplit)
     utterances: list[Utterance] = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
@@ -88,124 +136,186 @@ def load_manifest(path: Path) -> list[Utterance]:
             record = json.loads(line)
         except json.JSONDecodeError as exc:
             raise DataError(f"{path}:{number}: invalid JSON ({exc})") from exc
-        utterances.append(_utterance_from_record(record, path.parent, f"{path}:{number}"))
+        where = f"{path}:{number}"
+        if not isinstance(record, dict):
+            raise DataError(f"{where}: expected a JSON object")
+        fields = _read_fields(cast(dict[str, object], record), where)
+        if not selection.keeps(fields.split, where):
+            continue
+        audio = _audio_reference(cast(dict[str, object], record), where)
+        audio_path = path.parent / audio
+        if not audio_path.is_file():
+            raise DataError(f"{where}: audio file {audio_path} does not exist")
+        key = str(record.get("id", record.get("key", Path(audio).stem)))
+        utterances.append(fields.to_utterance(key, audio_path))
+    selection.report(str(path))
     if not utterances:
-        raise DataError(f"manifest {path} is empty")
-    return utterances
+        raise DataError(f"manifest {path} has no records for splits {sorted(selection.splits)}")
+    return UtteranceList(utterances)
 
 
-def _utterance_from_record(record: object, base: Path, where: str) -> Utterance:
-    """Validate one manifest/shard metadata record into an Utterance."""
-    if not isinstance(record, dict):
-        raise DataError(f"{where}: expected a JSON object")
-    audio = record.get("audio")
-    text = record.get("text", "")
+@dataclass(frozen=True)
+class _Selection:
+    """Which splits to keep and how to treat records without a split."""
+
+    splits: frozenset[str]
+    allow_unsplit: bool
+    unsplit: list[int]
+
+    @classmethod
+    def create(cls, splits: Collection[str], allow_unsplit: bool) -> Self:
+        """Validate a split request; ``test`` is never loadable."""
+        requested = frozenset(splits)
+        if not requested:
+            raise DataError("at least one split must be requested")
+        if "test" in requested:
+            raise DataError("the 'test' split is held out and never loaded for training or dev")
+        unknown = requested - _LOADABLE_SPLITS
+        if unknown:
+            raise DataError(f"unknown splits {sorted(unknown)}; use 'train' and/or 'dev'")
+        return cls(requested, allow_unsplit, [])
+
+    def keeps(self, split: str | None, where: str) -> bool:
+        """Return True when a record with this split is selected."""
+        if split is None:
+            if not self.allow_unsplit:
+                raise DataError(
+                    f"{where}: record has no 'split'; pass allow_unsplit=True only for "
+                    "legacy data without held-out splits"
+                )
+            self.unsplit.append(1)
+            return True
+        if split not in _KNOWN_SPLITS:
+            raise DataError(f"{where}: invalid split {split!r}")
+        return split in self.splits
+
+    def report(self, source: str) -> None:
+        """Warn once about records kept without a split."""
+        if self.unsplit:
+            logger.warning(
+                "%d records from %s have no split and were kept (legacy mode): "
+                "held-out leakage cannot be ruled out",
+                len(self.unsplit),
+                source,
+            )
+
+
+@dataclass(frozen=True)
+class _Fields:
+    """Validated metadata fields shared by manifests and shards."""
+
+    text: str
+    phonemes: tuple[str, ...]
+    speaker: str
+    split: str | None
+
+    def to_utterance(self, key: str, audio_path: Path) -> Utterance:
+        """Combine the fields with a key and an audio file."""
+        return Utterance(
+            key=key,
+            audio_path=audio_path,
+            text=self.text,
+            phonemes=self.phonemes,
+            speaker=self.speaker,
+            split=self.split,
+        )
+
+
+def _string_field(record: dict[str, object], name: str, where: str) -> str:
+    """Return an optional string field (empty when absent)."""
+    value = record.get(name, "")
+    if not isinstance(value, str):
+        raise DataError(f"{where}: {name!r} must be a string")
+    return value
+
+
+def _read_fields(record: dict[str, object], where: str) -> _Fields:
+    """Validate text, phonemes, speaker and split of one record."""
+    normalized = _string_field(record, "normalized_text", where)
+    text = normalized or _string_field(record, "text", where)
     phonemes = record.get("phonemes", [])
-    speaker = record.get("speaker", "")
-    if not isinstance(audio, str) or not audio:
-        raise DataError(f"{where}: 'audio' must be a non-empty path string")
-    if not isinstance(text, str) or not isinstance(speaker, str):
-        raise DataError(f"{where}: 'text' and 'speaker' must be strings")
     if not isinstance(phonemes, list) or not all(isinstance(p, str) for p in phonemes):
         raise DataError(f"{where}: 'phonemes' must be a list of strings")
     if not text and not phonemes:
-        raise DataError(f"{where}: needs 'text' or 'phonemes'")
-    audio_path = base / audio
-    if not audio_path.is_file():
-        raise DataError(f"{where}: audio file {audio_path} does not exist")
-    key = str(record.get("key", Path(audio).stem))
-    return Utterance(
-        key=key,
-        audio_path=audio_path,
-        text=text,
-        phonemes=tuple(phonemes),
-        speaker=speaker,
-    )
+        raise DataError(f"{where}: needs 'normalized_text', 'text' or 'phonemes'")
+    speaker = _string_field(record, "speaker_id", where) or _string_field(record, "speaker", where)
+    split = record.get("split")
+    if split is not None and not isinstance(split, str):
+        raise DataError(f"{where}: 'split' must be a string or null")
+    return _Fields(text, tuple(cast(list[str], phonemes)), speaker, split)
 
 
-def load_shards(source: Path, cache_dir: Path) -> list[Utterance]:
-    """Extract WebDataset-style tar shards to a cache and list utterances.
+def _audio_reference(record: dict[str, object], where: str) -> str:
+    """Return the manifest audio path from ``audio_path`` or legacy ``audio``."""
+    primary = record.get("audio_path")
+    legacy = record.get("audio")
+    for name, value in (("audio_path", primary), ("audio", legacy)):
+        if value is not None and (not isinstance(value, str) or not value):
+            raise DataError(f"{where}: {name!r} must be a non-empty path string")
+    if primary is not None and legacy is not None and primary != legacy:
+        raise DataError(f"{where}: 'audio_path' and 'audio' disagree")
+    chosen = primary if primary is not None else legacy
+    if chosen is None:
+        raise DataError(f"{where}: needs an 'audio_path' (or legacy 'audio') path string")
+    return cast(str, chosen)
+
+
+def load_shards(
+    source: Path,
+    cache_dir: Path,
+    *,
+    splits: Collection[str] = (TRAIN_SPLIT,),
+    allow_unsplit: bool = False,
+    allow_unindexed: bool = False,
+) -> UtteranceList:
+    """Read the shards of a dataset for the requested splits.
+
+    With ``index.json`` present, exactly the archives it lists are read in
+    index order after size and sha256 verification; a bad index is an
+    error, never a reason to glob. Without an index, ``allow_unindexed``
+    must opt into legacy glob reading (simple test shards).
 
     Args:
-        source: A directory of ``*.tar`` shards or a glob such as ``shards/*.tar``.
+        source: Shard directory or ``index.json`` (or, legacy, a glob such
+            as ``shards/*.tar``).
         cache_dir: Extraction target; reused across sessions.
+        splits: Splits to keep; ``train`` and/or ``dev`` (``test`` is refused).
+        allow_unsplit: Keep samples without ``split`` (legacy), with a warning.
+        allow_unindexed: Accept a source without ``index.json``, with a warning.
 
     Returns:
-        Utterances ordered by shard name, then member key.
+        Utterances ordered by shard (index order), then member key, with the
+        index ``fingerprint`` attached (None for legacy sources).
 
     Raises:
-        DataError: On missing shards, unpaired members, or bad metadata.
+        DataError: On a bad index, unsafe or inconsistent archives, a
+            forbidden split request, samples without ``split``, or no samples
+            for the requested splits.
     """
-    if source.is_dir():
-        shard_paths = sorted(source.glob("*.tar"))
-    else:
-        shard_paths = sorted(source.parent.glob(source.name))
-    if not shard_paths:
-        raise DataError(f"no tar shards found at {source}")
-    cache_dir.mkdir(parents=True, exist_ok=True)
+    selection = _Selection.create(splits, allow_unsplit)
+    resolved = resolve_shards(source, allow_unindexed=allow_unindexed)
     utterances: list[Utterance] = []
-    for shard_path in shard_paths:
-        utterances.extend(_load_one_shard(shard_path, cache_dir / shard_path.stem))
+    for ref in resolved.shards:
+        for sample in extract_shard(ref, cache_dir):
+            where = f"{ref.path}:{sample.key}"
+            fields = _read_fields(sample.metadata, where)
+            if selection.keeps(fields.split, where):
+                utterances.append(_shard_utterance(ref.path.stem, sample, fields))
+    selection.report(str(source))
     if not utterances:
-        raise DataError(f"shards at {source} contain no samples")
-    return utterances
+        raise DataError(
+            f"shards at {source} contain no samples for splits {sorted(selection.splits)}"
+        )
+    return UtteranceList(utterances, fingerprint=resolved.fingerprint)
 
 
-def _load_one_shard(shard_path: Path, cache_dir: Path) -> list[Utterance]:
-    """Extract and validate one tar shard."""
-    groups: dict[str, dict[str, tarfile.TarInfo]] = {}
-    with tarfile.open(shard_path, "r:") as tar:
-        for member in tar.getmembers():
-            if not member.isfile():
-                continue
-            name = PurePosixPath(member.name).name
-            stem, ext = _split_member(name, shard_path)
-            groups.setdefault(stem, {})[ext] = member
-        utterances: list[Utterance] = []
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        for key in sorted(groups):
-            parts = groups[key]
-            audio_ext = next((ext for ext in _AUDIO_EXTS if ext in parts), None)
-            if audio_ext is None or ".json" not in parts:
-                raise DataError(f"{shard_path}: sample {key!r} needs an audio file and a .json")
-            audio_member = parts[audio_ext]
-            audio_path = cache_dir / f"{key}{audio_ext}"
-            _extract(tar, audio_member, audio_path)
-            json_member = parts[".json"]
-            json_handle = tar.extractfile(json_member)
-            if json_handle is None:
-                raise DataError(f"{shard_path}: cannot read {json_member.name}")
-            with json_handle:
-                record = json.loads(json_handle.read().decode("utf-8"))
-            if not isinstance(record, dict):
-                raise DataError(f"{shard_path}: {key}.json must be a JSON object")
-            record = {**record, "audio": audio_path.name, "key": f"{shard_path.stem}/{key}"}
-            utterances.append(_utterance_from_record(record, cache_dir, f"{shard_path}:{key}"))
-    return utterances
-
-
-def _split_member(name: str, shard_path: Path) -> tuple[str, str]:
-    """Split a member file name into key and validated extension."""
-    stem, dot, ext = name.rpartition(".")
-    if not dot or not stem or stem in (".", "..") or "/" in stem:
-        raise DataError(f"{shard_path}: invalid member name {name!r}")
-    ext = f".{ext.lower()}"
-    if ext not in (*_AUDIO_EXTS, ".json"):
-        raise DataError(f"{shard_path}: unsupported member extension {ext!r}")
-    return stem, ext
-
-
-def _extract(tar: tarfile.TarFile, member: tarfile.TarInfo, target: Path) -> None:
-    """Extract one member to an explicit target path (no path traversal)."""
-    handle = tar.extractfile(member)
-    if handle is None:
-        raise DataError(f"cannot read tar member {member.name}")
-    with handle:
-        target.write_bytes(handle.read())
+def _shard_utterance(shard_stem: str, sample: ExtractedSample, fields: _Fields) -> Utterance:
+    """Build the utterance of one extracted shard sample."""
+    return fields.to_utterance(f"{shard_stem}/{sample.key}", sample.audio_path)
 
 
 def write_shard(tar_path: Path, samples: Sequence[ShardSample]) -> None:
-    """Write samples as a WebDataset-style tar shard.
+    """Write samples as a legacy WebDataset-style tar shard (no index, no splits).
 
     Args:
         tar_path: Output ``.tar`` path; parent directories are created.
@@ -218,8 +328,8 @@ def write_shard(tar_path: Path, samples: Sequence[ShardSample]) -> None:
     seen: set[str] = set()
     with tarfile.open(tar_path, "w:") as tar:
         for sample in samples:
-            if not sample.key or "/" in sample.key or sample.key in (".", ".."):
-                raise DataError(f"invalid shard key {sample.key!r}")
+            if not sample.key or any(c in sample.key for c in "./\\"):
+                raise DataError(f"invalid shard key {sample.key!r}: no dots or path separators")
             if sample.audio_ext not in _AUDIO_EXTS:
                 raise DataError(f"unsupported audio extension {sample.audio_ext!r}")
             if sample.key in seen:
@@ -280,7 +390,15 @@ class FlowBatch:
 
 
 class FlowDataset:
-    """In-memory dataset of tokenized mels with per-sample frame lengths."""
+    """In-memory dataset of tokenized mels with per-sample frame lengths.
+
+    Attributes:
+        fingerprint: Fingerprint of the verified shard index the utterances
+            came from; None for manifests and legacy (unindexed) shards.
+        keys: Utterance keys in dataset order.
+        speakers: Speaker ids in dataset order (empty string when unknown).
+        lengths: Mel frame counts in dataset order.
+    """
 
     def __init__(
         self,
@@ -302,6 +420,11 @@ class FlowDataset:
                 than its phoneme sequence.
         """
         extractor = MelSpectrogram(config)
+        self.fingerprint: str | None = (
+            utterances.fingerprint if isinstance(utterances, UtteranceList) else None
+        )
+        self.keys: list[str] = [utterance.key for utterance in utterances]
+        self.speakers: list[str] = [utterance.speaker for utterance in utterances]
         self._items: list[FlowSample] = []
         self.lengths: list[int] = []
         for utterance in utterances:

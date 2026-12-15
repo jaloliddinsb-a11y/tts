@@ -29,18 +29,20 @@ code runs unchanged on a rented GPU.
 - Google Drive space for checkpoints and dataset shards (or a GCS
   bucket).
 - A fork of the repository and the dataset shards prepared by
-  `01_prepare_data` (see [data strategy](../explanation/data-strategy.md)).
+  `01_prepare_data`, which runs the `multivoice-data` pipeline (see
+  [prepare a dataset](prepare-a-dataset.md) and
+  [data strategy](../explanation/data-strategy.md)).
 
 The notebooks are thin; all logic lives in the packages and is tested
 there ([code style](../contributing/code-style.md)):
 
 | Notebook | Status | Purpose |
 |---|---|---|
-| `00_setup` | available | Environment, GPU check, Drive mount |
-| `01_prepare_data` | available (skeleton) | Pack prepared audio+text pairs into WebDataset shards |
+| `00_setup` | available | Install at one revision, GPU check, Drive mount |
+| `01_prepare_data` | available | Run the `multivoice-data` pipeline, publish a verified shard snapshot |
 | `02_train_flow` | available (skeleton) | Resumable `multivoice-flow` training (`tiny` smoke preset) |
 | `03_evaluate_and_export` | available (skeleton) | Sample mels, debug audio, export safetensors |
-| Cleaning pipeline | planned (Phase 1) | VAD, Tajik ASR (never Whisper for Tajik), alignment, filters → shards |
+| ASR re-transcription and forced alignment | planned (Phase 1) | Tajik ASR (never Whisper for Tajik) and alignment feeding the cleaning pipeline |
 | Vocoder training | planned (Phase 1) | Vocoder, then fine-tuning on mels from our own acoustic model |
 | Flow adaptation pilot | planned (Phase 1) | `multivoice-flow` adaptation from the permissive base |
 | Guidance distillation | planned (Phase 1) | ZipVoice style (4–8 NFE target) |
@@ -86,22 +88,77 @@ cd tts
 uv sync --all-packages --extra train
 ```
 
-The `train` extra pulls torch, safetensors, and soundfile. On Colab the
-notebooks install the packages with pip at a pinned commit/tag instead
-(`REPO_REF`); the trainer command is identical.
+The `train` extra pulls torch, safetensors, soundfile, and the
+workspace packages the trainer reads data with (`multivoice-text`,
+`multivoice-data`).
+
+On Colab the notebooks install the packages with pip instead. Every
+notebook has one parameter cell, `REPO_REF`, and installs all four
+packages from that revision, with the extra in the requirement name (the
+extra must not sit inside the URL fragment, where pip ignores it):
+
+```python
+REPO_REF = "main"  # replace with a full commit SHA for a reproducible run
+%pip install --quiet "multivoice-models[train] @ git+https://github.com/jaloliddinsb-a11y/tts.git@{REPO_REF}#subdirectory=packages/multivoice-models"
+```
+
+`main` moves between sessions. **For a reproducible run, replace
+`REPO_REF` with the full SHA of the commit you trained with, in every
+notebook.** The cell after the install prints the commit pip actually
+installed for each package and fails if they differ; record that SHA with
+the run. The trainer command is identical to the local one.
 
 ## Step 3: Cache shards to local disk
 
 Never stream training shards from Drive — the I/O latency starves the
-GPU. Copy them to the Colab local disk at session start:
+GPU. Copy the snapshot published by `01_prepare_data` to the Colab local
+disk at session start. Copy through the index, not the folder: the
+pipeline's `index.json` is the commit point and lists exactly the
+archives of the dataset, and anything else in the folder (older
+publications, unrelated archives) must not reach training.
 
-```bash
-mkdir -p /content/shards
-cp -r "/content/drive/MyDrive/multivoice/shards/." /content/shards/
+```python
+from pathlib import Path
+
+from multivoice_models.training.shards import copy_snapshot
+
+copy_snapshot(
+    Path("/content/drive/MyDrive/multivoice/shards/flow_tg"),
+    Path("/content/shards/flow_tg"),
+)
 ```
 
-Point the training config at `/content/shards`. The copy is ephemeral;
-the Drive copy is the source of truth.
+`copy_snapshot` verifies the source against the recorded sizes and
+sha256 checksums, copies only the index and the archives it lists,
+verifies the copy, and replaces the destination as a whole. The copy is
+ephemeral; the Drive snapshot is the source of truth.
+
+### How the trainer reads shards
+
+- **The index decides.** A directory with `index.json` is read through
+  it: the listed archives, in index order, after size and sha256
+  verification. A malformed index, a missing or modified archive, or a
+  sample count that differs from the index is an error; the reader never
+  falls back to globbing. A directory without an index is rejected
+  unless the legacy mode is requested explicitly (simple test shards; a
+  warning is logged).
+- **Splits.** Training reads the `train` split and evaluation reads
+  `dev`. `test` is never loaded, and records without a `split` are
+  refused unless the legacy flag allows them (with a warning).
+- **Text.** The training text is `normalized_text` (else `text`),
+  phonemized with the same frontend as inference, so word boundaries
+  (`<space>`) match. The `{key}.phonemes.txt` sidecar is accepted but
+  not used, because it flattens words.
+- **Speakers.** `speaker_id` is kept (legacy `speaker` is still read).
+- **Hostile archives.** Members must be flat `{key}.flac|wav|json|phonemes.txt`
+  regular files; nested or hidden names, links, duplicate members, a
+  sample with two audio formats, and oversize members are rejected, and
+  extraction never follows symlinks in the cache.
+- **Identity.** The loaded dataset carries the index `fingerprint`
+  (None for legacy sources and JSONL manifests).
+
+Point `data.train` (and `data.dev`) at the snapshot directory, for
+example `/content/shards/flow_tg`.
 
 ## Step 4: Launch a resumable run
 
@@ -170,8 +227,9 @@ sudden disconnect is acceptable for your compute budget.
 
 - Sessions end at ≤ 24 h (often sooner). Treat every run as a sequence
   of sessions, not one long job.
-- When the session dies: reconnect, re-run `00_setup`, re-cache shards
-  (Step 3), re-launch with `--resume auto` (Step 4). No manual state
+- When the session dies: reconnect, re-run `00_setup` with the same
+  `REPO_REF`, re-cache shards (Step 3), re-launch with `--resume auto`
+  (Step 4). No manual state
   surgery.
 - Keep the browser tab open while training; Colab may reclaim idle
   interactive sessions. Do not rely on background execution.

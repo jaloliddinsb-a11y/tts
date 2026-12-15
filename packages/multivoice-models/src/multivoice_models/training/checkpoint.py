@@ -16,14 +16,24 @@ Layout::
         rng.safetensors        # torch CPU (and CUDA) RNG states as uint8
         state.json             # step, epoch, batch cursor, configs, vocab, ...
 
-Writes go to a temporary directory and are renamed atomically, so a
-kill mid-save never corrupts the previous checkpoint.
+Commit protocol. A checkpoint is written into a hidden temporary
+directory, every file is fsynced, and the directory is renamed to its
+final ``step-XXXXXXXX`` name in one atomic step. Committed step
+directories are immutable: saving a step that is already committed is a
+no-op, so a kill can never destroy a checkpoint that was once valid.
+``state.json`` records the byte size of every other file; discovery
+(``latest_checkpoint``, ``list_checkpoints``) accepts only directories
+whose files all exist with the recorded sizes, so a truncated or
+half-copied directory is never resumed from. Pruning touches only
+complete directories that match the canonical name and never deletes
+anything else in the checkpoint directory.
 """
 
 import dataclasses
 import json
 import os
 import random
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,28 +70,94 @@ class Checkpoint:
     meta: dict[str, Any]
 
 
+_STEP_RE = re.compile(r"^step-(\d{8,})$")
+_TENSOR_FILES = (
+    "model.safetensors",
+    "ema.safetensors",
+    "optimizer.safetensors",
+    "rng.safetensors",
+)
+_STATE_FILE = "state.json"
+
+
 def _step_dir(directory: Path, step: int) -> Path:
     """Return the canonical directory name for a step."""
     return directory / f"step-{step:08d}"
 
 
+def _parse_step(path: Path) -> int | None:
+    """Return the step encoded in a canonical checkpoint directory name."""
+    match = _STEP_RE.match(path.name)
+    if match is None or not path.is_dir() or path.is_symlink():
+        return None
+    step = int(match.group(1))
+    return step if _step_dir(path.parent, step).name == path.name else None
+
+
+def is_complete(path: Path) -> bool:
+    """Return whether a directory is a fully committed checkpoint.
+
+    Complete means: canonical name, parseable ``state.json`` whose step
+    matches the name, and every recorded file present with its recorded size.
+    """
+    step = _parse_step(path)
+    if step is None:
+        return False
+    try:
+        meta = json.loads((path / _STATE_FILE).read_text(encoding="utf-8"))
+        sizes = meta["files"]
+        if int(meta["step"]) != step or set(sizes) != set(_TENSOR_FILES):
+            return False
+        return all((path / n).is_file() and (path / n).stat().st_size == sizes[n] for n in sizes)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def list_checkpoints(directory: Path) -> list[tuple[int, Path]]:
+    """Return ``(step, path)`` of every complete checkpoint, oldest first."""
+    if not directory.is_dir():
+        return []
+    found = []
+    for path in directory.iterdir():
+        step = _parse_step(path)
+        if step is not None and is_complete(path):
+            found.append((step, path))
+    return sorted(found)
+
+
 def latest_checkpoint(directory: Path) -> Path | None:
     """Return the newest complete checkpoint directory, or None."""
-    best: Path | None = None
-    best_step = -1
+    found = list_checkpoints(directory)
+    return found[-1][1] if found else None
+
+
+def cleanup_temporary(directory: Path) -> None:
+    """Remove leftover temporary and half-deleted directories of this module.
+
+    Only names this module creates (``.tmp-step-*`` and ``.deleting-step-*``)
+    are touched. Call it when no other writer uses the directory.
+    """
     if not directory.is_dir():
-        return None
-    for path in directory.glob("step-*"):
-        if not (path / "state.json").is_file():
-            continue
-        try:
-            step = int(path.name.removeprefix("step-"))
-        except ValueError:
-            continue
-        if step > best_step:
-            best_step = step
-            best = path
-    return best
+        return
+    for path in directory.iterdir():
+        if path.is_dir() and path.name.startswith((".tmp-step-", ".deleting-step-")):
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def _fsync_file(path: Path) -> None:
+    """Flush one file's contents to stable storage."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _fsync_dir(path: Path) -> None:
+    """Flush a directory entry table to stable storage (best effort on Windows)."""
+    if os.name == "nt":  # pragma: no cover - directories cannot be opened on Windows
+        return
+    _fsync_file(path)
 
 
 def _cpu(tensors: dict[str, Tensor]) -> dict[str, Tensor]:
@@ -111,7 +187,10 @@ def save_checkpoint(
     optimizer: torch.optim.Optimizer,
     meta: dict[str, Any],
 ) -> Path:
-    """Atomically write one checkpoint and return its directory.
+    """Atomically commit one checkpoint and return its directory.
+
+    A step that is already committed (complete) is never rewritten: the
+    existing directory is returned unchanged.
 
     Args:
         directory: Checkpoint root (created if missing).
@@ -119,32 +198,53 @@ def save_checkpoint(
         model: Model whose weights are saved.
         ema: EMA weight tensors.
         optimizer: Optimizer whose moment tensors are saved.
-        meta: Non-tensor state; ``step``, ``param_groups``, and the Python
-            RNG state are added here.
+        meta: Non-tensor state; ``step``, ``param_groups``, ``files``, and
+            the Python RNG state are added here.
 
     Returns:
         The final ``step-XXXXXXXX`` directory.
+
+    Raises:
+        CheckpointError: If the final name is taken by something that is not
+            a complete checkpoint (it is never overwritten or deleted).
     """
     directory.mkdir(parents=True, exist_ok=True)
+    final = _step_dir(directory, step)
+    if is_complete(final):
+        return final
+    if final.exists() or final.is_symlink():
+        raise CheckpointError(f"{final} exists but is not a complete checkpoint; refusing to touch")
     tmp = directory / f".tmp-step-{step:08d}-{os.getpid()}"
     if tmp.exists():
         shutil.rmtree(tmp)
     tmp.mkdir()
-    save_file(_cpu(dict(model.state_dict())), str(tmp / "model.safetensors"))
-    save_file(_cpu(ema), str(tmp / "ema.safetensors"))
-    opt_tensors, groups = _optimizer_tensors(optimizer)
-    save_file(opt_tensors, str(tmp / "optimizer.safetensors"))
-    rng: dict[str, Tensor] = {"cpu": torch.get_rng_state()}
-    if torch.cuda.is_available():
-        for i, state in enumerate(torch.cuda.get_rng_state_all()):
-            rng[f"cuda_{i}"] = state
-    save_file(rng, str(tmp / "rng.safetensors"))
-    full_meta = {**meta, "step": step, "param_groups": groups, "python_rng": random.getstate()}
-    (tmp / "state.json").write_text(json.dumps(full_meta, indent=2), encoding="utf-8")
-    final = _step_dir(directory, step)
-    if final.exists():
-        shutil.rmtree(final)
-    os.rename(tmp, final)
+    try:
+        save_file(_cpu(dict(model.state_dict())), str(tmp / "model.safetensors"))
+        save_file(_cpu(ema), str(tmp / "ema.safetensors"))
+        opt_tensors, groups = _optimizer_tensors(optimizer)
+        save_file(opt_tensors, str(tmp / "optimizer.safetensors"))
+        rng: dict[str, Tensor] = {"cpu": torch.get_rng_state()}
+        if torch.cuda.is_available():
+            for i, state in enumerate(torch.cuda.get_rng_state_all()):
+                rng[f"cuda_{i}"] = state
+        save_file(rng, str(tmp / "rng.safetensors"))
+        sizes = {name: (tmp / name).stat().st_size for name in _TENSOR_FILES}
+        full_meta = {
+            **meta,
+            "step": step,
+            "param_groups": groups,
+            "python_rng": random.getstate(),
+            "files": sizes,
+        }
+        (tmp / _STATE_FILE).write_text(json.dumps(full_meta, indent=2), encoding="utf-8")
+        for name in (*_TENSOR_FILES, _STATE_FILE):
+            _fsync_file(tmp / name)
+        _fsync_dir(tmp)
+        os.rename(tmp, final)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    _fsync_dir(directory)
     return final
 
 
@@ -160,14 +260,15 @@ def load_checkpoint(path: Path) -> Checkpoint:
     Raises:
         CheckpointError: If required files are missing or malformed.
     """
-    required = ("model.safetensors", "ema.safetensors", "optimizer.safetensors", "rng.safetensors")
-    for name in (*required, "state.json"):
+    for name in (*_TENSOR_FILES, _STATE_FILE):
         if not (path / name).is_file():
             raise CheckpointError(f"checkpoint {path} is missing {name}")
     try:
-        meta = json.loads((path / "state.json").read_text(encoding="utf-8"))
+        meta = json.loads((path / _STATE_FILE).read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise CheckpointError(f"checkpoint {path} has an invalid state.json") from exc
+    if not is_complete(path):
+        raise CheckpointError(f"checkpoint {path} is incomplete or corrupt (size mismatch)")
     return Checkpoint(
         step=int(meta["step"]),
         model=load_file(str(path / "model.safetensors")),
@@ -208,17 +309,35 @@ def restore_rng(rng: dict[str, Tensor], python_state: Any) -> None:
     random.setstate((version, tuple(internals), gauss))
 
 
-def prune_checkpoints(directory: Path, keep_last: int, best_step: int | None) -> None:
-    """Keep the newest ``keep_last`` checkpoints plus the best-eval one."""
-    paths = sorted(directory.glob("step-*"), key=lambda p: p.name)
-    keep = set(paths[-keep_last:])
+def prune_checkpoints(directory: Path, keep_last: int, best_step: int | None) -> list[Path]:
+    """Delete old checkpoints, keeping the newest ``keep_last`` and the best.
+
+    Only complete, canonically named checkpoint directories are candidates;
+    incomplete or foreign entries are left alone. Each victim is first
+    renamed out of the ``step-*`` namespace (atomic), so an interrupted
+    deletion never leaves a half-removed directory that looks recognizable.
+
+    Args:
+        directory: Checkpoint root.
+        keep_last: Number of newest complete checkpoints to keep.
+        best_step: Step of the best-eval checkpoint to keep, if any.
+
+    Returns:
+        The directories that were removed.
+    """
+    found = list_checkpoints(directory)
+    keep = {path for _, path in found[-keep_last:]}
     if best_step is not None:
-        best = _step_dir(directory, best_step)
-        if best.exists():
-            keep.add(best)
-    for path in paths:
-        if path not in keep and (path / "state.json").is_file():
-            shutil.rmtree(path)
+        keep.add(_step_dir(directory, best_step))
+    removed = []
+    for step, path in found:
+        if path in keep:
+            continue
+        doomed = directory / f".deleting-step-{step:08d}-{os.getpid()}"
+        os.rename(path, doomed)
+        shutil.rmtree(doomed, ignore_errors=True)
+        removed.append(path)
+    return removed
 
 
 def export_safetensors(model: nn.Module, vocab: Vocab, config: FlowConfig, out_dir: Path) -> Path:
@@ -258,7 +377,7 @@ def load_flow_model(path: Path, device: str = "cpu") -> tuple[FlowModel, Vocab]:
         payload = json.loads((path / "config.json").read_text(encoding="utf-8"))
         model_fields = payload["model"]
         tokens = payload["vocab"]
-    elif (path / "state.json").is_file():
+    elif (path / _STATE_FILE).is_file():
         meta = json.loads((path / "state.json").read_text(encoding="utf-8"))
         model_fields = meta["model_config"]
         tokens = meta["vocab_tokens"]
