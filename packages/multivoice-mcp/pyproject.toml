@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 authors = [{ name = "The MultiVoice Authors" }]
-dependencies = ["mcp>=1.2,<2", "httpx>=0.28", "multivoice-sdk"]
+dependencies = ["mcp>=2.3,<3", "httpx>=0.28", "multivoice-sdk"]
 
 [project.scripts]
 multivoice-mcp = "multivoice_mcp.server:main"
