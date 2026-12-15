@@ -39,6 +39,7 @@ convention = "google"
 known-first-party = [
     "multivoice",
     "multivoice_audio",
+    "multivoice_data",
     "multivoice_mcp",
     "multivoice_models",
     "multivoice_server",
@@ -53,16 +54,17 @@ files = [
     "packages/multivoice-text/src",
     "packages/multivoice-models/src",
     "packages/multivoice-audio/src",
+    "packages/multivoice-data/src",
     "packages/multivoice-server/src",
     "packages/multivoice-sdk/src",
     "packages/multivoice-mcp/src",
     "scripts",
 ]
 exclude = ["tests/"]
-mypy_path = "packages/multivoice-text/src:packages/multivoice-models/src:packages/multivoice-audio/src:packages/multivoice-server/src:packages/multivoice-sdk/src:packages/multivoice-mcp/src"
+mypy_path = "packages/multivoice-text/src:packages/multivoice-models/src:packages/multivoice-audio/src:packages/multivoice-data/src:packages/multivoice-server/src:packages/multivoice-sdk/src:packages/multivoice-mcp/src"
 
 [[tool.mypy.overrides]]
-module = ["soxr"]
+module = ["soxr", "soundfile", "onnxruntime", "torch", "torchaudio", "torchaudio.functional"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -70,6 +72,7 @@ testpaths = [
     "packages/multivoice-text/tests",
     "packages/multivoice-models/tests",
     "packages/multivoice-audio/tests",
+    "packages/multivoice-data/tests",
     "packages/multivoice-server/tests",
     "packages/multivoice-sdk/tests",
     "packages/multivoice-mcp/tests",
@@ -87,6 +90,7 @@ source = [
     "multivoice_text",
     "multivoice_models",
     "multivoice_audio",
+    "multivoice_data",
     "multivoice_server",
     "multivoice",
     "multivoice_mcp",

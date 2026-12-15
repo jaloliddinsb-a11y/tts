@@ -43,6 +43,16 @@ changelog, and the model repository.
   and 3.13, docs build, CodeQL, DCO, labels, Hugging Face release);
   release tooling in `scripts/` (evaluation gate check, Hub upload);
   `notebooks/00_setup.ipynb`.
+- `multivoice-data` package and `multivoice-data` CLI: energy +
+  spectral-flatness VAD with hysteresis and silence-based segmentation
+  (optional Silero VAD adapter behind the `vad` extra), typed quality
+  filters with reason codes and loudness normalization reusing
+  `multivoice-audio`, speaker-disjoint hash splits and JSONL manifests,
+  a model-agnostic CTC forced-alignment adapter behind the `align`
+  extra (no weights shipped), deterministic WebDataset tar shards with
+  sha256 index, and generated datasheets with computed statistics.
+  Guides: [prepare a dataset](docs/how-to/prepare-a-dataset.md) and
+  [data pipeline reference](docs/reference/data-pipeline.md).
 
 ### Changed
 
