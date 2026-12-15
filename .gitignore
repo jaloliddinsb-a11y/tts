@@ -23,7 +23,9 @@ htmlcov/
 .ipynb_checkpoints/
 
 # Data, checkpoints, weights (never commit; safetensors releases go to the Hub)
-/data/
+/data/*
+# The recording prompt set is source text and is versioned.
+!/data/recording/
 /checkpoints/
 *.safetensors
 *.pt

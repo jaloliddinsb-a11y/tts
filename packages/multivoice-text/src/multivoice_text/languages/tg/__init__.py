@@ -33,7 +33,7 @@ class TajikPack:
         return normalize(text)
 
     def phonemize(self, text: str) -> list[list[str]]:
-        """Phonemize text; lexicon entries override the rules."""
+        """Phonemize normalized text; lexicon entries override the rules."""
         result: list[list[str]] = []
         for word in WORD_RE.findall(text):
             entry = self.lexicon.get(word.replace("+", "").lower())

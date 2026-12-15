@@ -62,6 +62,13 @@ The code skeleton is in place and tested:
 - `multivoice-data` prepares training data: VAD segmentation, quality
   filtering, speaker-disjoint splits, WebDataset shards, and generated
   datasheets ([guide](docs/how-to/prepare-a-dataset.md)).
+- `multivoice-recorder` records pilot voices: an interactive terminal
+  loop with immediate quality control, resumable sessions, and
+  48 kHz / 24-bit / mono WAV takes with JSON metadata sidecars.
+  `scripts/prompt_coverage.py` validates the Tajik prompt set and
+  reports phoneme, diphone, and stressed-vowel coverage. The prompt set
+  itself is still being prepared, and no pilot audio is recorded yet
+  ([how-to](docs/how-to/record-a-pilot-voice.md)).
 - `multivoice-server` starts and serves health checks, but `/readyz`
   returns 503 and synthesis returns 501 until weights exist.
 - `multivoice-sdk` and `multivoice-mcp` are clients of the MultiVoice
@@ -98,6 +105,8 @@ The [documentation home](docs/index.md) follows Diátaxis. Key pages:
   [models](docs/explanation/models.md)
 - [Tajik text frontend](docs/explanation/tajik-text-frontend.md)
 - [Audio quality](docs/explanation/audio-quality.md)
+- [Record a pilot voice](docs/how-to/record-a-pilot-voice.md) and the
+  [speaker release template](docs/legal/speaker-release-template.md)
 - [Cloud API reference](docs/reference/cloud-api.md)
 - [Roadmap](docs/roadmap.md) and [ADRs](docs/adr/README.md)
 
@@ -109,11 +118,12 @@ packages/
   multivoice-models/   model interfaces and configs (no weights yet)
   multivoice-audio/    audio render: resampling, loudness, limiting, stereo
   multivoice-data/     data pipeline: segment, filter, shard, datasheet
+  multivoice-recorder/ pilot-voice recorder: capture, QC, resumable sessions
   multivoice-server/   inference server skeleton (synthesis 501 until weights)
   multivoice-sdk/      Python SDK for the MultiVoice Cloud API
   multivoice-mcp/      local MCP server (stdio), client of the Cloud API
 notebooks/       Colab notebooks (00_setup.ipynb available)
-scripts/         release tooling (eval gate, Hugging Face upload)
+scripts/         prompt coverage and release tooling (eval gate, Hub upload)
 docs/            documentation (Diátaxis), ADRs, contributing guides
 rfcs/            design proposals for major changes
 ```

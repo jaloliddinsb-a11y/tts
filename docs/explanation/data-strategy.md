@@ -46,13 +46,16 @@ explains the plan; the live status of every source is in
   than guessing.
 - **Own studio recordings**: 2–4 professional voices × 20–40 hours
   each (estimate) for preset voices, with signed release forms
-  **before** recording.
+  **before** recording
+  ([speaker release template](../legal/speaker-release-template.md)).
 - **Pilot first**: before ordering the full studio set, record one
   pilot voice (1 speaker × 10–20 hours, estimate) and measure quality.
   The same pilot set is the adaptation data for both model families
   ([ADR 0010](../adr/0010-adapt-permissive-bases.md)). The pilot
   validates the recording chain, the frontend, and the training recipe
-  cheaply; the full set is ordered only after the pilot passes.
+  cheaply; the full set is ordered only after the pilot passes. The
+  studio procedure, prompt-set validation, and QC thresholds are in
+  [record a pilot voice](../how-to/record-a-pilot-voice.md).
   Published by others, the size is plausible: an
   [Irish adaptation of Qwen3-TTS](https://arxiv.org/abs/2610.38384)
   reached CER 0.225 from 12.8 h (0.159 after one rejection
@@ -153,9 +156,11 @@ Design points:
   maintainer review; **never** NC or ND licenses or unclear provenance
   ([CONTRIBUTING.md](https://github.com/jaloliddinsb-a11y/tts/blob/main/CONTRIBUTING.md)).
 - Every voice requires consent: signed release forms for studio and
-  volunteer recordings; the consent terms must allow the intended
-  release license. The cloning consent lifecycle is separate and
-  stricter ([voice cloning and consent](voice-cloning-and-consent.md)).
+  volunteer recordings
+  ([speaker release template](../legal/speaker-release-template.md));
+  the consent terms must allow the intended release license. The
+  cloning consent lifecycle is separate and stricter
+  ([voice cloning and consent](voice-cloning-and-consent.md)).
 - Every dataset gets a datasheet (Gebru et al.) covering motivation,
   composition, collection, consent, preprocessing, uses, distribution,
   and maintenance.

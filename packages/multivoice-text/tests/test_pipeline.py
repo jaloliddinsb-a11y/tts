@@ -55,3 +55,45 @@ def test_module_level_api() -> None:
     assert normalize("15") == "понздаҳ"
     assert phonemize("салом") == [["s", "a", "l", "ɔ", "m"]]
     assert "normalized:" in explain("Салом")
+
+
+def test_phonemize_expands_numbers() -> None:
+    assert phonemize("Ман 25 сомонӣ дорам.") == [
+        ["m", "a", "n"],
+        ["b", "i", "s", "t", "u"],
+        ["p", "a", "n", "dʒ"],
+        ["s", "ɔ", "m", "ɔ", "n", "i"],
+        ["d", "ɔ", "r", "a", "m"],
+    ]
+
+
+def test_phonemize_expands_dates() -> None:
+    phonemes = phonemize("15.12.2026")
+    assert len(phonemes) == 7
+    assert phonemes[0] == ["p", "ɔ", "n", "z", "d", "a", "h", "u", "m", "i"]
+
+
+def test_phonemize_expands_decimals() -> None:
+    phonemes = phonemize("3,5 кг")
+    assert len(phonemes) == 5
+    assert phonemes[0] == ["s", "e"]
+    assert phonemes[-1] == ["k", "i", "l", "ɔ", "ɡ", "r", "a", "m", "m"]
+
+
+def test_phonemize_expands_percent() -> None:
+    assert phonemize("50%") == [
+        ["p", "a", "n", "dʒ", "ɔ", "h"],
+        ["f", "ɔ", "i", "z"],
+    ]
+
+
+def test_phonemize_expands_units() -> None:
+    assert phonemize("10 км") == [
+        ["d", "a", "h"],
+        ["k", "i", "l", "ɔ", "m", "e", "t", "r"],
+    ]
+
+
+def test_phonemize_matches_frontend() -> None:
+    text = "Соли 2026 — 15,50 сомонӣ, 50% ва 3,5 кг."
+    assert phonemize(text) == Frontend().process(text).phonemes
