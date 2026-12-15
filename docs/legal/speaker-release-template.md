@@ -1,6 +1,6 @@
 ---
 title: Speaker release template
-description: Consent and release form for recorded voices - English and Russian templates with a Tajik placeholder, for lawyer review before any recording.
+description: Consent and release form for recorded voices - English and Russian templates with separate opt-in choices and a Tajik placeholder, for lawyer review before any recording.
 ---
 
 # Speaker release template
@@ -12,20 +12,25 @@ recording, and the consent terms must allow the intended release license
 This page is the template for studio and volunteer recordings, including
 the [pilot voice](../how-to/record-a-pilot-voice.md).
 
-!!! warning "Requires review by a qualified lawyer — not legal advice"
+!!! warning "Template — requires review by a qualified lawyer before use"
 
-    This template is a drafting starting point, not legal advice, and it
-    is not a valid agreement on its own. A qualified lawyer in the
-    relevant jurisdiction must review and adapt it before anyone signs
-    it: voice recordings are biometric personal data, and the rules on
-    consent, revocation, minors, and cross-border transfer differ by
-    country. Do not record against an unreviewed form.
+    This is a template and a drafting starting point, not legal advice, and
+    it is not a valid agreement on its own. A qualified lawyer in the
+    relevant jurisdiction must review and adapt it, and reconcile the
+    English and Russian texts, before anyone signs it. Voice recordings can
+    be biometric or otherwise sensitive personal data, depending on how
+    they are processed and on the applicable law, and the rules on consent,
+    withdrawal, capacity, and cross-border transfer differ by country. Do
+    not record against an unreviewed form.
 
 The English text is the source of truth; the Russian text below is a
 translation for the speaker's convenience. The
 [Tajik version](#tajik-version) is a placeholder until a native speaker
 and the lawyer produce it. If the speaker reads none of these languages,
 provide a qualified interpreter and record that fact on the form.
+
+**Only adults with legal capacity may record.** The form has no provision
+for a guardian or any other person to sign for the speaker.
 
 ## How to use it
 
@@ -34,17 +39,26 @@ provide a qualified interpreter and record that fact on the form.
    term, not a permission.
 2. Have the lawyer confirm the grant of rights covers the intended
    release license for both the recordings and the model weights, and
-   that the revocation clause says plainly what can and cannot be
-   undone.
+   that the withdrawal clause says plainly what can and cannot be
+   undone. Fill in the reviewed version of the
+   [MultiVoice Model License](https://github.com/jaloliddinsb-a11y/tts/blob/main/MODEL_LICENSE.md);
+   the repository marks it as a draft pending legal review, so do not
+   cite it as final.
 3. Explain the form to the speaker in their language, answer questions,
    and give them time to read it. Consent is not valid under pressure.
-4. Sign **before** the first session. Keep the signed form with the
-   session directory (`recordings/<speaker>/<session>/`) and reference it
-   from the dataset's [datasheet](../data/datasheet-template.md) and its
-   row in [data sources](../data/sources.md).
-5. Use the same speaker label on the form and in the recorder's
-   `--speaker` option, so takes, sidecars, and consent evidence refer to
-   one person.
+   Each choice in clause 3 is separate; a refusal must never be
+   discouraged or cost the speaker anything beyond what clause 3 states.
+4. Sign **before** the first session. Store the signed form **separately
+   from the recordings**, in a restricted-access location owned by the
+   named custodian, and never in the session directory, a public
+   repository, an issue, or a pull request. Reference it from the
+   dataset's [datasheet](../data/datasheet-template.md) and its row in
+   [data sources](../data/sources.md) by the private consent id only.
+5. Give the speaker a private consent id (for example `spk01`) and use it
+   as the recorder's `--speaker` label. Session files, take names, and
+   sidecars carry that id and no name, contact detail, or document
+   number; only the restricted register links the id to the person and
+   the signed form.
 
 ## What the form must settle
 
@@ -53,27 +67,33 @@ template leaves them blank on purpose:
 
 - **Who the counterparty is** — the legal entity or individual operating
   the recording, not "the project".
-- **Scope of use** — training and adapting TTS models, synthesizing new
-  speech in this voice, publishing the recordings, and commercial use.
-- **Licenses** — the license of the released recordings and of the model
-  weights (the [MultiVoice Model License](https://github.com/jaloliddinsb-a11y/tts/blob/main/MODEL_LICENSE.md) carries
-  use-based restrictions). Consent must permit both.
-- **Preset or private** — whether this voice becomes a public preset
-  voice or stays a private, owner-only voice.
+- **Separate choices** — whether the recordings may be used to train
+  models, published as raw audio, released as downloadable model weights,
+  used commercially, offered as a preset in MultiVoice Cloud, and
+  credited by name. Each is its own yes or no, with its consequence
+  stated.
+- **Licenses** — the license of any released recordings and of the model
+  weights. The [MultiVoice Model License](https://github.com/jaloliddinsb-a11y/tts/blob/main/MODEL_LICENSE.md)
+  carries use-based restrictions and is a draft pending legal review;
+  state the reviewed version.
 - **Compensation** — amount and schedule, or an explicit statement that
   the participation is unpaid.
-- **Revocation** — how to revoke, what is deleted, and the honest limit:
-  models already trained and artifacts already published cannot be
-  recalled or "untrained".
+- **Withdrawal** — how to withdraw, what is deleted or disabled, and the
+  honest limit: the Operator can act on assets it controls but cannot
+  recall copies already distributed to third parties or "untrain" models
+  already released.
 - **Retention and access** — where the recordings and consent evidence
   live, who can access them, and for how long.
-- **Governing law and venue**, and whether a guardian must sign for a
-  minor.
+- **Data protection classification** — whether the voice recordings are
+  biometric or special-category data under the governing law, and what
+  that requires (legal basis, notices, transfers).
+- **Governing law and venue.**
 
 ## English template
 
 ```text
 MULTIVOICE SPEAKER RELEASE AND CONSENT FORM
+Template - requires review by a qualified lawyer before use.
 Version: ____ (form revision)   Date: ____
 
 1. PARTIES
@@ -83,6 +103,12 @@ Version: ____ (form revision)   Date: ____
    Identity document (type and number, if required): _____________
    Operator (legal name and address): ____________________________
    ("the Operator", acting for the MultiVoice project)
+   Private consent ID (used instead of the Speaker's name in all
+   recording files): ____________
+   Custodian of this signed form (name, restricted-access location):
+   ________________________________________________________________
+   This form is stored separately from the Recordings. Recording
+   files, sidecars, and session records carry only the consent ID.
 
 2. THE RECORDINGS
    The Speaker will read aloud prepared Tajik sentences in studio
@@ -95,78 +121,127 @@ Version: ____ (form revision)   Date: ____
    prompt set. "Recordings" means these audio files, their metadata,
    and any segments or derivatives of them.
 
-3. GRANT OF RIGHTS
-   The Speaker grants the Operator a worldwide, non-exclusive,
-   royalty-free license, for the term in clause 9, to:
-   (a) record, store, copy, edit, segment, and otherwise process the
-       Recordings;
-   (b) use the Recordings to train, fine-tune, adapt, and evaluate
-       text-to-speech and related speech models, including models that
-       can synthesize speech in the Speaker's voice;
-   (c) synthesize new speech in the Speaker's voice and use, publish,
-       and distribute that synthesized audio;
-   (d) publish and distribute the Recordings, and the weights of models
-       trained on them, under the licenses in clause 4;
-   (e) use the Speaker's name and likeness as agreed in clause 6.
-   The Speaker may revoke this grant as set out in clause 7.
+3. THE SPEAKER'S CHOICES
+   Each choice is separate and optional, except choice A, without
+   which no recording takes place. The Operator may do only what the
+   Speaker has ticked "yes". Where two provisions of this form seem to
+   conflict, the narrower permission applies.
 
-4. LICENSES
-   Recordings, if published, are released under: ___________________
-   Model weights trained on the Recordings are released under:
-   __________________ (MultiVoice Model License, which includes
-   use-based restrictions: no impersonation without consent, no fraud,
-   no disinformation presented as real speech).
-   The Speaker confirms these uses are permitted, including commercial
-   use by the Operator and by downstream recipients.
+   A. Training. The Operator may use the Recordings to train,
+      fine-tune, adapt, and evaluate text-to-speech and related
+      speech models, including models that can synthesize speech in
+      the Speaker's voice.                         [ ] yes   [ ] no
+      If "no": no recording takes place and this form ends.
+   B. Publication of raw recordings. The Operator may publish and
+      distribute the Recordings as an open dataset under the license
+      named in clause 4.                           [ ] yes   [ ] no
+      If "no": the Recordings stay private, are used only as in
+      choice A, and are not published or shared.
+   C. Downloadable model weights. The Operator may publish and
+      distribute weights of models trained on the Recordings, under
+      the license named in clause 4.               [ ] yes   [ ] no
+      If "no": models trained on the Recordings are not released for
+      download; they may be used only by the Operator and, if choice E
+      is "yes", through MultiVoice Cloud.
+   D. Commercial use. The Operator and recipients of released
+      material may use it commercially, within the license terms.
+                                                   [ ] yes   [ ] no
+      If "no": use is limited to non-commercial purposes, and the
+      Operator will not include the voice in any release or service
+      that allows commercial use.
+   E. MultiVoice Cloud preset. The Operator may offer the voice as a
+      preset in MultiVoice Cloud, the Operator's hosted
+      synthesis service.                           [ ] yes   [ ] no
+      If "no": the voice is not offered in MultiVoice Cloud.
+   F. Attribution. The Speaker's name may be published with the
+      voice or its models, as credited in clause 6.
+                                                   [ ] yes   [ ] no
+      If "no": the voice is credited anonymously.
+   If B, C, and E are all "no", the voice is private. The Speaker may
+   then ask that it be available to the Speaker alone:
+                                                   [ ] yes   [ ] no
+   The Speaker's refusal of any choice other than A does not affect
+   the Speaker's compensation in clause 6 unless clause 6 says so.
+   The Operator will not synthesize speech in the Speaker's voice for
+   any other purpose without a new, documented consent.
+
+4. LICENSES AND LICENSE VERSION
+   Recordings, if published under choice B, are released under:
+   ________________________________________________________________
+   Model weights, if published under choice C, are released under the
+   MultiVoice Model License, version / commit: ___________________
+   (the Operator states the version reviewed by counsel; the
+   repository text may be marked "draft pending legal review", and
+   the Speaker receives the exact text before signing).
+   The license carries use-based restrictions, for example: no
+   impersonation without consent, no fraud, no disinformation
+   presented as real speech.
 
 5. VOICE USE AND SAFEGUARDS
-   This voice will be used as (choose one):
-   [ ] a public preset voice of MultiVoice
-   [ ] a private voice, available only to the Speaker
    The Operator will not use the Speaker's voice to impersonate the
-   Speaker or any other person without separate documented consent, for
-   fraud, or for disinformation presented as real speech. Synthesized
-   output is watermarked for attribution. The Speaker understands that
-   a watermark is an attribution aid, not protection: a determined
-   attacker can remove it, and published audio cannot be recalled.
+   Speaker or any other person without separate documented consent,
+   for fraud, or for disinformation presented as real speech.
+   Synthesized output is watermarked for attribution. The Speaker
+   understands that a watermark is an attribution aid, not
+   protection: a determined attacker can remove it, and audio that
+   has been published or downloaded cannot be recalled.
 
 6. NAME, CREDIT, AND COMPENSATION
-   The Speaker's name may be published with the voice: [ ] yes [ ] no
-   Credit line, if any: ____________________________________________
+   Credit line, if choice F is "yes": ____________________________
    Compensation: ___________________________________________________
    (amount, currency, payment schedule, or "unpaid participation")
    Expenses reimbursed: ____________________________________________
 
-7. REVOCATION AND DELETION
-   The Speaker may revoke consent at any time by writing to:
-   __________________ (contact). On revocation the Operator will,
-   within ____ days: stop new recording and new training on the
-   Recordings; delete the Recordings and consent evidence from its
-   stores, except copies it must keep by law; and remove the voice from
-   its hosted services.
-   The Speaker understands and accepts that revocation cannot undo
-   training already completed: model weights already trained, and
-   recordings or audio already published, cannot be recalled, and
-   third-party copies are outside the Operator's control. The Operator
-   will state this limit plainly before signature.
+7. WITHDRAWAL
+   The Speaker may withdraw consent at any time by writing to:
+   __________________ (contact). The Operator will confirm receipt
+   in writing.
+   (a) Assets the Operator controls. Within ____ days of withdrawal
+       the Operator will: stop new recording and new training on the
+       Recordings; delete the Recordings and derived training data
+       from its own stores, except copies it must keep by law;
+       disable the voice in its hosted services, including
+       MultiVoice Cloud; stop distributing the Recordings and model
+       weights through channels it controls and ask the platforms
+       that host them to remove them; and, for models it has trained
+       but not distributed, retrain without the Speaker's data or
+       retire them, where reasonably practicable: __________________.
+   (b) Copies already distributed. The Operator cannot recall or
+       delete copies that third parties have already received:
+       downloaded dataset files and model weights, audio already
+       published or synthesized by others, and models trained or
+       fine-tuned by others on released material. Licenses already
+       granted to those recipients continue as the law permits. The
+       Operator will say so plainly before signature, will note the
+       withdrawal in the dataset and model documentation, and will
+       not make further releases that include the Speaker's data.
+   (c) Consent evidence is kept only as clause 8 states.
 
 8. PERSONAL DATA AND RETENTION
-   The Speaker's voice recordings are biometric personal data. Storage
-   location and access: ____________________________________________
-   Retention period for recordings and consent evidence: ___________
+   Voice recordings can be biometric or otherwise sensitive personal
+   data, depending on how they are processed and on the applicable
+   law. The Operator treats them as sensitive in every case.
+   Classification and legal basis under the governing law:
+   ________________________________________________________________
+   Storage location and access for the Recordings: _________________
+   Storage location and access for this form (restricted, separate
+   from the Recordings): __________________________________________
+   Retention period for Recordings and consent evidence: ___________
    The Speaker may request access, correction, and deletion of their
    personal data, subject to clause 7 and applicable law. Consent
    evidence (this form, and any consent audio with its hash and
-   timestamp) is kept for the period above, encrypted and access-logged.
+   timestamp) is kept for the period above, encrypted and
+   access-logged.
 
 9. TERM, WARRANTIES, AND LAW
    Term of the grant: ______________________________________________
-   The Speaker warrants that they are the person named above, have
-   legal capacity to sign (a guardian signs for a minor where required),
-   are not bound by a conflicting exclusive agreement, and that the
-   Recordings will not infringe third-party rights.
+   The Speaker confirms that they are the person named above, are an
+   adult (at least 18 years old, or of full age under the governing
+   law if higher) and have full legal capacity to sign for
+   themselves, are not bound by a conflicting exclusive agreement,
+   and that the Recordings will not infringe third-party rights. No
+   other person may sign for the Speaker.
    Governing law: ____________   Venue: ____________________________
-   Guardian signature, if required: ________________________________
 
 10. SIGNATURES
     Signed before any recording takes place.
@@ -183,6 +258,7 @@ Version: ____ (form revision)   Date: ____
 
 ```text
 ФОРМА СОГЛАСИЯ И РАЗРЕШЕНИЯ НА ЗАПИСЬ ГОЛОСА (MULTIVOICE)
+Шаблон - требует проверки квалифицированным юристом до использования.
 Версия формы: ____   Дата: ____
 
 1. СТОРОНЫ
@@ -193,6 +269,12 @@ Version: ____ (form revision)   Date: ____
    ________________________________________________________________
    Оператор (юридическое наименование и адрес): ____________________
    («Оператор», действующий в интересах проекта MultiVoice)
+   Закрытый идентификатор согласия (используется вместо имени Диктора
+   во всех файлах записи): ____________
+   Хранитель подписанной формы (имя, место с ограниченным доступом):
+   ________________________________________________________________
+   Эта форма хранится отдельно от Записей. Файлы записи, сопроводительные
+   файлы и записи сессий содержат только идентификатор согласия.
 
 2. ЗАПИСИ
    Диктор читает вслух подготовленные таджикские предложения в
@@ -205,65 +287,114 @@ Version: ____ (form revision)   Date: ____
    заданий проекта. «Записи» — эти аудиофайлы, их метаданные, а также
    любые сегменты и производные материалы.
 
-3. ПРЕДОСТАВЛЕНИЕ ПРАВ
-   Диктор предоставляет Оператору всемирную неисключительную
-   безвозмездную лицензию на срок по пункту 9:
-   (a) записывать, хранить, копировать, редактировать, сегментировать
-       и иным образом обрабатывать Записи;
-   (b) использовать Записи для обучения, дообучения, адаптации и
-       оценки моделей синтеза речи и связанных речевых моделей,
-       включая модели, способные синтезировать речь голосом Диктора;
-   (c) синтезировать новую речь голосом Диктора и использовать,
-       публиковать и распространять этот синтезированный аудиоматериал;
-   (d) публиковать и распространять Записи и веса моделей, обученных
-       на них, на условиях лицензий по пункту 4;
-   (e) использовать имя и образ Диктора согласно пункту 6.
-   Диктор может отозвать согласие в порядке пункта 7.
+3. ВЫБОР ДИКТОРА
+   Каждый выбор отдельный и добровольный, кроме выбора A: без него
+   запись не проводится. Оператор вправе делать только то, что Диктор
+   отметил «да». Если два положения формы кажутся противоречивыми,
+   применяется более узкое разрешение.
 
-4. ЛИЦЕНЗИИ
-   Записи, если публикуются, распространяются под лицензией: _________
-   Веса моделей, обученных на Записях, распространяются под лицензией:
-   __________________ (MultiVoice Model License с ограничениями по
-   использованию: запрет выдавать себя за другого без согласия,
-   запрет мошенничества и дезинформации, выдаваемой за живую речь).
-   Диктор подтверждает, что такие использования разрешены, включая
-   коммерческое использование Оператором и последующими получателями.
+   A. Обучение. Оператор может использовать Записи для обучения,
+      дообучения, адаптации и оценки моделей синтеза речи и связанных
+      речевых моделей, включая модели, способные синтезировать речь
+      голосом Диктора.                              [ ] да   [ ] нет
+      При «нет»: запись не проводится, форма утрачивает силу.
+   B. Публикация исходных записей. Оператор может публиковать и
+      распространять Записи как открытый набор данных на лицензии из
+      пункта 4.                                     [ ] да   [ ] нет
+      При «нет»: Записи остаются закрытыми, используются только как в
+      выборе A, не публикуются и никому не передаются.
+   C. Скачиваемые веса моделей. Оператор может публиковать и
+      распространять веса моделей, обученных на Записях, на лицензии
+      из пункта 4.                                  [ ] да   [ ] нет
+      При «нет»: модели, обученные на Записях, не выпускаются для
+      скачивания; ими может пользоваться только Оператор и, если
+      выбор E — «да», через MultiVoice Cloud.
+   D. Коммерческое использование. Оператор и получатели
+      опубликованных материалов могут использовать их в коммерческих
+      целях в рамках условий лицензии.              [ ] да   [ ] нет
+      При «нет»: использование ограничено некоммерческими целями, и
+      Оператор не включит голос ни в один выпуск или сервис,
+      допускающий коммерческое использование.
+   E. Пресет в MultiVoice Cloud. Оператор может предлагать голос как
+      пресет в MultiVoice Cloud, размещённом сервисе синтеза речи
+      Оператора.                                    [ ] да   [ ] нет
+      При «нет»: голос не предлагается в MultiVoice Cloud.
+   F. Указание авторства. Имя Диктора может публиковаться вместе с
+      голосом или его моделями, как указано в пункте 6.
+                                                    [ ] да   [ ] нет
+      При «нет»: голос указывается без имени.
+   Если B, C и E — «нет», голос закрытый. Тогда Диктор может
+   попросить, чтобы он был доступен только самому Диктору:
+                                                    [ ] да   [ ] нет
+   Отказ от любого выбора, кроме A, не влияет на вознаграждение по
+   пункту 6, если пункт 6 не говорит иного. Оператор не будет
+   синтезировать речь голосом Диктора для иных целей без нового
+   документированного согласия.
+
+4. ЛИЦЕНЗИИ И ВЕРСИЯ ЛИЦЕНЗИИ
+   Записи, если публикуются по выбору B, распространяются под
+   лицензией: ____________________________________________________
+   Веса моделей, если публикуются по выбору C, распространяются под
+   MultiVoice Model License, версия / коммит: _____________________
+   (Оператор указывает версию, проверенную юристом; текст в
+   репозитории может быть помечен как «черновик, ожидает юридической
+   проверки», и Диктор получает точный текст до подписания).
+   Лицензия содержит ограничения по использованию, например: запрет
+   выдавать себя за другого без согласия, запрет мошенничества и
+   дезинформации, выдаваемой за живую речь.
 
 5. ИСПОЛЬЗОВАНИЕ ГОЛОСА И ЗАЩИТНЫЕ МЕРЫ
-   Голос будет использоваться как (выбрать одно):
-   [ ] публичный пресетный голос MultiVoice
-   [ ] приватный голос, доступный только Диктору
    Оператор не будет использовать голос Диктора для выдачи себя за
    Диктора или иное лицо без отдельного документированного согласия,
    для мошенничества или для дезинформации, выдаваемой за живую речь.
    Синтезированный вывод помечается водяным знаком для атрибуции.
    Диктор понимает, что водяной знак — средство атрибуции, а не
    защиты: мотивированный злоумышленник может его удалить, а
-   опубликованное аудио нельзя отозвать.
+   опубликованное или скачанное аудио нельзя отозвать.
 
 6. ИМЯ, УКАЗАНИЕ АВТОРСТВА И ВОЗНАГРАЖДЕНИЕ
-   Имя Диктора может публиковаться вместе с голосом: [ ] да [ ] нет
-   Строка указания авторства, если есть: ___________________________
+   Строка указания авторства, если выбор F — «да»: ________________
    Вознаграждение: _________________________________________________
    (сумма, валюта, график выплат либо «безвозмездное участие»)
    Возмещаемые расходы: ____________________________________________
 
-7. ОТЗЫВ СОГЛАСИЯ И УДАЛЕНИЕ
+7. ОТЗЫВ СОГЛАСИЯ
    Диктор может отозвать согласие в любое время, написав по адресу:
-   __________________ (контакт). При отзыве Оператор в течение ____
-   дней: прекращает новые записи и новое обучение на Записях;
-   удаляет Записи и доказательства согласия из своих хранилищ, кроме
-   копий, которые обязан хранить по закону; убирает голос из своих
-   размещённых сервисов.
-   Диктор понимает и принимает, что отзыв не отменяет уже выполненное
-   обучение: уже обученные веса моделей и уже опубликованные записи
-   или аудио нельзя отозвать, а копии у третьих лиц находятся вне
-   контроля Оператора. Оператор прямо разъясняет это ограничение до
-   подписания.
+   __________________ (контакт). Оператор письменно подтвердит
+   получение.
+   (a) Активы под контролем Оператора. В течение ____ дней после
+       отзыва Оператор: прекращает новые записи и новое обучение на
+       Записях; удаляет Записи и производные обучающие данные из
+       своих хранилищ, кроме копий, которые обязан хранить по закону;
+       отключает голос в своих размещённых сервисах, включая
+       MultiVoice Cloud; прекращает распространение Записей и весов
+       моделей по каналам, которые контролирует, и просит площадки,
+       где они размещены, их удалить; а для обученных, но не
+       распространённых моделей — переобучает их без данных Диктора
+       или выводит из использования, если это разумно осуществимо:
+       ____________________.
+   (b) Уже распространённые копии. Оператор не может отозвать или
+       удалить копии, которые уже получили третьи лица: скачанные
+       файлы набора данных и веса моделей, уже опубликованное или
+       синтезированное другими аудио, а также модели, обученные или
+       дообученные другими на опубликованных материалах. Выданные
+       этим получателям лицензии продолжают действовать в пределах,
+       допускаемых законом. Оператор прямо разъясняет это до
+       подписания, отмечает отзыв в документации набора данных и
+       моделей и не будет делать новых выпусков, включающих данные
+       Диктора.
+   (c) Доказательства согласия хранятся только как указано в пункте 8.
 
 8. ПЕРСОНАЛЬНЫЕ ДАННЫЕ И ХРАНЕНИЕ
-   Записи голоса Диктора являются биометрическими персональными
-   данными. Место хранения и доступ: _______________________________
+   Записи голоса могут быть биометрическими или иными
+   чувствительными персональными данными — в зависимости от способа
+   обработки и применимого права. Оператор в любом случае обращается
+   с ними как с чувствительными.
+   Классификация и правовое основание по применимому праву:
+   ________________________________________________________________
+   Место хранения Записей и доступ: ________________________________
+   Место хранения этой формы (с ограниченным доступом, отдельно от
+   Записей) и доступ: _____________________________________________
    Срок хранения Записей и доказательств согласия: _________________
    Диктор вправе запрашивать доступ, исправление и удаление своих
    персональных данных с учётом пункта 7 и применимого права.
@@ -273,12 +404,14 @@ Version: ____ (form revision)   Date: ____
 
 9. СРОК, ЗАВЕРЕНИЯ И ПРИМЕНИМОЕ ПРАВО
    Срок предоставления прав: _______________________________________
-   Диктор заверяет, что является указанным лицом, обладает
-   дееспособностью для подписания (за несовершеннолетнего при
-   необходимости подписывает опекун), не связан конфликтующим
-   исключительным договором и что Записи не нарушают прав третьих лиц.
+   Диктор подтверждает, что является указанным лицом, совершеннолетним
+   (не моложе 18 лет или достигшим полного совершеннолетия по
+   применимому праву, если оно устанавливает более высокий возраст) и
+   полностью дееспособным для подписания от своего имени, не связан
+   конфликтующим исключительным договором и что Записи не нарушают
+   прав третьих лиц. За Диктора не вправе подписывать никакое другое
+   лицо.
    Применимое право: ____________   Подсудность: ___________________
-   Подпись опекуна, если требуется: ________________________________
 
 10. ПОДПИСИ
     Подписывается до начала любой записи.
@@ -290,15 +423,17 @@ Version: ____ (form revision)   Date: ____
 
 ## Tajik version
 
-**Placeholder — not yet written.** A Tajik version is required before
-recording speakers who read Tajik only. It must be prepared by a native
-Tajik speaker and reviewed by the same qualified lawyer, then added here
-as `speaker-release-template.tg.md` and linked from this page. Do not
-machine-translate the form: policy text needs native review
-([documentation guide](../contributing/documentation-guide.md)). Until
-it exists, use a qualified interpreter, record the interpreter's name
-and language on the signed form, and give the speaker a copy in a
-language they read.
+**Placeholder — translation pending native review.** A Tajik version is
+required before recording speakers who read Tajik only. It must be
+prepared by a native Tajik speaker and reviewed by the same qualified
+lawyer, then added here as `speaker-release-template.tg.md` and linked
+from this page. It must carry the same separate choices, the adults-only
+confirmation with no guardian provision, and the same withdrawal limits as
+the English text. Do not machine-translate the form: policy text needs
+native review ([documentation guide](../contributing/documentation-guide.md)).
+Until it exists, use a qualified interpreter, record the interpreter's name
+and language on the signed form, and give the speaker a copy in a language
+they read.
 
 ## Related pages
 

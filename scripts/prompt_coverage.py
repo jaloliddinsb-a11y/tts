@@ -9,6 +9,12 @@ redeclared here. Output is Markdown by default or JSON with ``--format
 json``; validation errors are written to stderr and exit with code 1.
 ``--select N`` greedily picks a subset of N prompts that maximizes diphone
 coverage and writes the selected ids.
+
+Rows are parsed without any stripping, exactly as the recorder reads them,
+so a validated id is the same progress key and filename part at recording
+time. Per-category word bounds (``long`` 20-30, ``short`` 3-4 written words)
+are always enforced; ``--targets`` additionally enforces the kit's minimum
+sentence counts per category.
 """
 
 import argparse
@@ -39,6 +45,31 @@ HEADER: tuple[str, ...] = ("id", "text", "category", "source", "license")
 MIN_WORDS = 3
 MAX_WORDS = 30
 RAREST_LIMIT = 20
+REQUIRED_SOURCE = "multivoice-authors"
+REQUIRED_LICENSE = "CC0-1.0"
+# Written-word bounds that tighten the global 3-30 range for two categories.
+CATEGORY_WORD_BOUNDS: dict[str, tuple[int, int]] = {"long": (20, 30), "short": (3, 4)}
+# Minimum sentences per category and the allowed total, from the kit brief.
+CATEGORY_MINIMUMS: dict[str, int] = {
+    "general": 1600,
+    "questions": 400,
+    "exclamations": 200,
+    "numbers": 300,
+    "dates_times": 250,
+    "money": 200,
+    "loanwords": 250,
+    "izofa": 250,
+    "long": 150,
+    "short": 150,
+}
+TOTAL_RANGE = (3000, 5000)
+# Letters whose phonemes occur essentially only in Russian loanwords; the
+# phonemes are read from the language pack, not redeclared.
+_LOAN_LETTERS = "цщыж"
+LOAN_PHONEMES: frozenset[str] = frozenset(LETTER_TO_IPA[letter] for letter in _LOAN_LETTERS)
+IOTATED_PHONEMES: frozenset[str] = frozenset(
+    phoneme for phoneme in VOWEL_PHONEMES if phoneme.startswith("j")
+)
 
 # Allowed letters are exactly those the tg frontend maps to phonemes (the
 # Tajik alphabet plus the Russian loanword letters); digits and a fixed
@@ -48,6 +79,7 @@ _ALLOWED_LETTERS = frozenset(LETTER_TO_IPA) | frozenset(letter.upper() for lette
 _PUNCTUATION = frozenset(".,!?;:—–-()«»\"'…%№$€/+")
 _DIGITS = frozenset("0123456789")
 _ID_RE = re.compile(r"^tg-(?P<category>[a-z_]+)-(?P<number>\d{4})$")
+_LICENSE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+-]*$")
 _LENGTH_BINS: tuple[tuple[str, int, int], ...] = (
     ("1-4", 1, 4),
     ("5-8", 5, 8),
@@ -93,6 +125,28 @@ class CategoryStats:
 
 
 @dataclass(frozen=True)
+class MissingBreakdown:
+    """Disjoint grouping of the missing diphones.
+
+    A missing diphone is counted in exactly one of the four groups, so the
+    groups always sum to the number of missing diphones.
+
+    Attributes:
+        loan_only: Missing diphones involving a loanword-letter phoneme but
+            no iotated vowel.
+        iotated_only: Missing diphones involving an iotated vowel but no
+            loanword-letter phoneme.
+        both: Missing diphones involving one phoneme of each class.
+        remaining: Missing diphones involving neither class, sorted.
+    """
+
+    loan_only: int
+    iotated_only: int
+    both: int
+    remaining: list[tuple[str, str]]
+
+
+@dataclass(frozen=True)
 class CoverageReport:
     """Aggregated coverage statistics for a prompt set.
 
@@ -112,6 +166,9 @@ class CoverageReport:
         length_histogram: Normalized sentence-length bucket counts.
         questions: Prompts whose written text ends with ``?``.
         exclamations: Prompts whose written text ends with ``!``.
+        missing_breakdown: Disjoint grouping of the missing diphones.
+        in_bounds: Per bounded category, the number of prompts whose written
+            word count lies inside ``CATEGORY_WORD_BOUNDS``.
     """
 
     total_sentences: int
@@ -128,23 +185,52 @@ class CoverageReport:
     length_histogram: dict[str, int]
     questions: int
     exclamations: int
+    missing_breakdown: MissingBreakdown
+    in_bounds: dict[str, int]
+
+
+def written_words(text: str) -> list[str]:
+    """Return the lexical tokens of a written sentence.
+
+    Whitespace-separated tokens made only of punctuation or symbols (a
+    stray ``—``, ``...`` or ``!``) are not words and are dropped.
+
+    Args:
+        text: Written sentence.
+
+    Returns:
+        The tokens containing at least one letter or digit.
+    """
+    return [token for token in text.split() if any(char.isalnum() for char in token)]
 
 
 def _charset_errors(text: str) -> list[str]:
     """Return descriptions of characters outside the allowed Tajik set."""
     bad: list[str] = []
     for char in text:
-        if char.isspace() or char in _DIGITS or char in _ALLOWED_LETTERS or char in _PUNCTUATION:
+        if char == " " or char in _DIGITS or char in _ALLOWED_LETTERS or char in _PUNCTUATION:
             continue
         bad.append(f"disallowed character {char!r} (U+{ord(char):04X})")
     return bad
 
 
-def load_prompts(directory: Path) -> tuple[list[Prompt], list[str]]:
+def load_prompts(
+    directory: Path,
+    *,
+    expected_source: str | None = REQUIRED_SOURCE,
+    expected_license: str | None = REQUIRED_LICENSE,
+) -> tuple[list[Prompt], list[str]]:
     """Read and validate every ``*.tsv`` file in a prompt directory.
+
+    Fields are taken exactly as written between tabs, with no stripping, so
+    the ids and texts validated here are the ones the recorder reads.
 
     Args:
         directory: Directory holding the per-category TSV files.
+        expected_source: Required ``source`` value for every row, or
+            ``None`` to accept any non-empty source.
+        expected_license: Required ``license`` value for every row, or
+            ``None`` to accept any SPDX-style identifier.
 
     Returns:
         A tuple of the validated prompts (in file then line order) and a
@@ -174,8 +260,10 @@ def load_prompts(directory: Path) -> tuple[list[Prompt], list[str]]:
             if len(fields) != len(HEADER):
                 errors.append(f"{where}: expected {len(HEADER)} columns, got {len(fields)}")
                 continue
-            pid, text, category, source, license_ = (field.strip() for field in fields)
-            row_errors = _validate_row(pid, text, category, source, license_, where)
+            pid, text, category, source, license_ = fields
+            row_errors = _validate_row(
+                pid, text, category, source, license_, where, expected_source, expected_license
+            )
             errors.extend(row_errors)
             if row_errors:
                 continue
@@ -183,6 +271,9 @@ def load_prompts(directory: Path) -> tuple[list[Prompt], list[str]]:
                 errors.append(f"{where}: duplicate id {pid!r}")
                 continue
             spoken = " ".join(frontend.process(text).words).lower()
+            if not spoken:
+                errors.append(f"{where}: text has no spoken words after normalization")
+                continue
             if spoken in seen_spoken:
                 errors.append(f"{where}: duplicate of {seen_spoken[spoken]!r} after normalization")
                 continue
@@ -195,10 +286,26 @@ def load_prompts(directory: Path) -> tuple[list[Prompt], list[str]]:
 
 
 def _validate_row(
-    pid: str, text: str, category: str, source: str, license_: str, where: str
+    pid: str,
+    text: str,
+    category: str,
+    source: str,
+    license_: str,
+    where: str,
+    expected_source: str | None,
+    expected_license: str | None,
 ) -> list[str]:
     """Validate one row's fields, returning error descriptions."""
     errors: list[str] = []
+    for name, value in (
+        ("id", pid),
+        ("text", text),
+        ("category", category),
+        ("source", source),
+        ("license", license_),
+    ):
+        if value != value.strip():
+            errors.append(f"{where}: {name} has leading or trailing whitespace")
     match = _ID_RE.match(pid)
     if match is None:
         errors.append(f"{where}: id {pid!r} must match tg-<category>-<NNNN>")
@@ -206,17 +313,62 @@ def _validate_row(
         errors.append(f"{where}: id category != row category {category!r}")
     if category not in CATEGORIES:
         errors.append(f"{where}: unknown category {category!r}")
-    if not text:
+    if not text.strip():
         errors.append(f"{where}: empty text")
     else:
-        words = len(text.split())
-        if not MIN_WORDS <= words <= MAX_WORDS:
-            errors.append(f"{where}: {words} words, expected {MIN_WORDS}-{MAX_WORDS}")
+        words = len(written_words(text))
+        low, high = CATEGORY_WORD_BOUNDS.get(category, (MIN_WORDS, MAX_WORDS))
+        if not low <= words <= high:
+            errors.append(f"{where}: {words} words, expected {low}-{high} for {category!r}")
         errors.extend(f"{where}: {message}" for message in _charset_errors(text))
-    if not source:
+    errors.extend(_provenance_errors(source, license_, where, expected_source, expected_license))
+    return errors
+
+
+def _provenance_errors(
+    source: str,
+    license_: str,
+    where: str,
+    expected_source: str | None,
+    expected_license: str | None,
+) -> list[str]:
+    """Validate the source and license fields."""
+    errors: list[str] = []
+    if not source.strip():
         errors.append(f"{where}: empty source")
-    if not license_:
+    elif expected_source is not None and source != expected_source:
+        errors.append(f"{where}: source {source!r} must be {expected_source!r}")
+    if not license_.strip():
         errors.append(f"{where}: empty license")
+    elif expected_license is not None and license_ != expected_license:
+        errors.append(f"{where}: license {license_!r} must be {expected_license!r}")
+    elif expected_license is None and not _LICENSE_RE.match(license_):
+        errors.append(f"{where}: license {license_!r} is not an SPDX-style identifier")
+    return errors
+
+
+def target_errors(prompts: list[Prompt]) -> list[str]:
+    """Check the kit's category minimums and total size.
+
+    Per-row word bounds are validated in ``load_prompts``; this checks the
+    set as a whole.
+
+    Args:
+        prompts: Validated prompts.
+
+    Returns:
+        Human-readable shortfalls; empty when every target is met.
+    """
+    errors: list[str] = []
+    counts = Counter(prompt.category for prompt in prompts)
+    for category, minimum in CATEGORY_MINIMUMS.items():
+        if counts[category] < minimum:
+            errors.append(f"category {category!r}: {counts[category]} sentences, need {minimum}+")
+    low, high = TOTAL_RANGE
+    if not low <= len(prompts) <= high:
+        errors.append(f"total {len(prompts)} sentences, expected {low}-{high}")
+    if not any("$" in prompt.text for prompt in prompts if prompt.category == "money"):
+        errors.append("category 'money': no example with the $ symbol")
     return errors
 
 
@@ -255,7 +407,11 @@ def analyze(prompts: list[Prompt]) -> CoverageReport:
     total_words = 0
     questions = 0
     exclamations = 0
+    in_bounds: dict[str, int] = dict.fromkeys(CATEGORY_WORD_BOUNDS, 0)
     for prompt in prompts:
+        bounds = CATEGORY_WORD_BOUNDS.get(prompt.category)
+        if bounds is not None and bounds[0] <= len(written_words(prompt.text)) <= bounds[1]:
+            in_bounds[prompt.category] += 1
         result = frontend.process(prompt.text)
         words = result.words
         phonemes = result.phonemes
@@ -299,7 +455,27 @@ def analyze(prompts: list[Prompt]) -> CoverageReport:
         length_histogram=histogram,
         questions=questions,
         exclamations=exclamations,
+        missing_breakdown=_breakdown(missing_diphones),
+        in_bounds=in_bounds,
     )
+
+
+def _breakdown(missing: list[tuple[str, str]]) -> MissingBreakdown:
+    """Split missing diphones into disjoint groups (see ``MissingBreakdown``)."""
+    loan_only = iotated_only = both = 0
+    remaining: list[tuple[str, str]] = []
+    for pair in missing:
+        has_loan = any(phoneme in LOAN_PHONEMES for phoneme in pair)
+        has_iotated = any(phoneme in IOTATED_PHONEMES for phoneme in pair)
+        if has_loan and has_iotated:
+            both += 1
+        elif has_loan:
+            loan_only += 1
+        elif has_iotated:
+            iotated_only += 1
+        else:
+            remaining.append(pair)
+    return MissingBreakdown(loan_only, iotated_only, both, remaining)
 
 
 def greedy_select(prompts: list[Prompt], count: int) -> list[str]:
@@ -353,7 +529,18 @@ def render_markdown(report: CoverageReport, selected: list[str] | None = None) -
     Returns:
         The Markdown report text.
     """
-    lines: list[str] = ["# Tajik prompt-set coverage", ""]
+    lines: list[str] = [
+        "<!--",
+        "Generated by `uv run python scripts/prompt_coverage.py --prompts",
+        "data/recording/tg/prompts > data/recording/tg/COVERAGE.md`.",
+        "Do not edit by hand: every number below is computed from the TSV files.",
+        "-->",
+        "",
+        "# Tajik prompt-set coverage",
+        "",
+        "> **Status:** draft. The prompt set requires native-speaker review before recording.",
+        "",
+    ]
     lines.append(f"- Sentences: {report.total_sentences}")
     lines.append(f"- Normalized words: {report.total_words}")
     total = report.total_sentences
@@ -365,6 +552,21 @@ def render_markdown(report: CoverageReport, selected: list[str] | None = None) -
     for category in CATEGORIES:
         stats = report.per_category[category]
         lines.append(f"| {category} | {stats.sentences} | {stats.words} |")
+    lines += ["", "## Category targets", "", _targets_intro(), ""]
+    lines += [
+        "| Category | Sentences | Minimum | Written-word bounds | Rows in bounds |",
+        "|---|---|---|---|---|",
+    ]
+    for category in CATEGORIES:
+        bounds = CATEGORY_WORD_BOUNDS.get(category)
+        bound_text = f"{bounds[0]}-{bounds[1]}" if bounds else f"{MIN_WORDS}-{MAX_WORDS}"
+        inside = report.in_bounds.get(category)
+        inside_text = f"{inside}/{report.per_category[category].sentences}" if bounds else "n/a"
+        minimum = CATEGORY_MINIMUMS[category]
+        lines.append(
+            f"| {category} | {report.per_category[category].sentences} | {minimum}+ "
+            f"| {bound_text} | {inside_text} |"
+        )
     lines += ["", "## Phoneme inventory coverage", ""]
     covered_phonemes = len(INVENTORY) - len(report.missing_phonemes)
     lines.append(f"Covered {covered_phonemes}/{len(INVENTORY)} inventory phonemes.")
@@ -378,11 +580,12 @@ def render_markdown(report: CoverageReport, selected: list[str] | None = None) -
         f"Covered {covered_diphones}/{report.possible_diphones} possible diphones "
         f"({100.0 * covered_diphones / report.possible_diphones:.1f}%)."
     )
+    lines += _breakdown_lines(report)
     lines += ["", "Rarest observed diphones:", "", "| Diphone | Count |", "|---|---|"]
     for pair, count in report.rarest_diphones:
         lines.append(f"| {_pair_text(pair)} | {count} |")
-    lines += ["", f"Missing diphones ({len(report.missing_diphones)}):", "", "```text"]
-    lines.append(_wrap_pairs(report.missing_diphones))
+    lines += ["", "Remaining missing diphones:", "", "```text"]
+    lines.append(_wrap_pairs(report.missing_breakdown.remaining))
     lines += ["```", ""]
     lines += ["## Stressed-vowel coverage", "", "| Vowel | Times stressed |", "|---|---|"]
     for vowel in sorted(VOWEL_PHONEMES):
@@ -403,6 +606,42 @@ def render_markdown(report: CoverageReport, selected: list[str] | None = None) -
         lines.append("```")
     lines.append("")
     return "\n".join(lines)
+
+
+def _targets_intro() -> str:
+    """Describe the category targets table."""
+    low, high = TOTAL_RANGE
+    return (
+        f"Minimum sentence counts follow the kit brief; the total must lie in {low}-{high}. "
+        "Word bounds count written lexical tokens (standalone punctuation does not count) "
+        "and are enforced per row."
+    )
+
+
+def _breakdown_lines(report: CoverageReport) -> list[str]:
+    """Render the disjoint missing-diphone breakdown."""
+    groups = report.missing_breakdown
+    missing = len(report.missing_diphones)
+    loan = ", ".join(f"`{phoneme}`" for phoneme in sorted(LOAN_PHONEMES))
+    iotated = ", ".join(f"`{phoneme}`" for phoneme in sorted(IOTATED_PHONEMES))
+    return [
+        "",
+        f"### Missing diphones ({missing})",
+        "",
+        "Each missing diphone is counted in exactly one row, so the rows sum to the total.",
+        "",
+        "| Group | Missing diphones |",
+        "|---|---|",
+        f"| Involve a loanword-letter phoneme ({loan}) only | {groups.loan_only} |",
+        f"| Involve an iotated vowel ({iotated}) only | {groups.iotated_only} |",
+        f"| Involve one phoneme of each class | {groups.both} |",
+        f"| Involve neither class | {len(groups.remaining)} |",
+        f"| **Total** | **{missing}** |",
+        "",
+        "This report only counts pairs; it does not decide which missing combinations occur in",
+        "natural Tajik. Judge the remaining list during native-speaker review and add targeted",
+        "sentences only where the combination is natural.",
+    ]
 
 
 def _wrap_pairs(pairs: list[tuple[str, str]], width: int = 96) -> str:
@@ -454,6 +693,13 @@ def render_json(report: CoverageReport, selected: list[str] | None = None) -> st
         "stressed_vowel_counts": dict(report.stressed_vowel_counts),
         "missing_stressed_vowels": report.missing_stressed_vowels,
         "length_histogram": report.length_histogram,
+        "missing_breakdown": {
+            "loan_only": report.missing_breakdown.loan_only,
+            "iotated_only": report.missing_breakdown.iotated_only,
+            "both": report.missing_breakdown.both,
+            "remaining": [_pair_text(pair) for pair in report.missing_breakdown.remaining],
+        },
+        "in_bounds": report.in_bounds,
     }
     if selected is not None:
         payload["selected"] = selected
@@ -478,8 +724,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--select-out", type=Path, default=None, help="write selected ids here instead of stdout"
     )
+    parser.add_argument(
+        "--targets",
+        action="store_true",
+        help="also enforce the kit's category minimums and total size (use on the full set)",
+    )
+    parser.add_argument(
+        "--generic-provenance",
+        action="store_true",
+        help="accept any non-empty source and SPDX-style license, not the repository's own",
+    )
     args = parser.parse_args(argv)
-    prompts, errors = load_prompts(args.prompts)
+    prompts, errors = load_prompts(
+        args.prompts,
+        expected_source=None if args.generic_provenance else REQUIRED_SOURCE,
+        expected_license=None if args.generic_provenance else REQUIRED_LICENSE,
+    )
+    if not errors and args.targets:
+        errors = target_errors(prompts)
     if errors:
         for error in errors:
             sys.stderr.write(f"validation error: {error}\n")

@@ -11,3 +11,7 @@ class SessionError(MultivoiceRecorderError):
 
 class CaptureError(MultivoiceRecorderError):
     """Audio capture failed or the capture extra is not installed."""
+
+
+class InvalidAudioError(MultivoiceRecorderError):
+    """Samples are empty, non-finite, or have an unusable shape or format."""

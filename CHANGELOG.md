@@ -58,6 +58,10 @@ changelog, and the model repository.
   48 kHz / 24-bit / mono WAV takes with JSON metadata sidecars) and
   `scripts/prompt_coverage.py` (prompt-set validation plus phoneme,
   diphone, and stressed-vowel coverage, with greedy subset selection).
+- Tajik recording prompt set under `data/recording/tg` (3,883 original
+  sentences in ten categories, CC0-1.0, draft pending native-speaker
+  review) with a generated coverage report; `.gitignore` keeps
+  recordings and consent material out of the public repository.
 - Recording documentation:
   [record a pilot voice](docs/how-to/record-a-pilot-voice.md) and the
   [speaker release template](docs/legal/speaker-release-template.md)

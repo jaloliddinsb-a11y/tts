@@ -35,7 +35,7 @@ convention = "google"
 "packages/multivoice-text/**" = ["RUF001", "RUF002", "RUF003"]
 "scripts/prompt_coverage.py" = ["RUF001", "RUF002", "RUF003"]
 # Bilingual (Russian/English) operator interface.
-"packages/multivoice-recorder/src/multivoice_recorder/cli.py" = ["RUF001"]
+"packages/multivoice-recorder/src/multivoice_recorder/{cli,qc,session}.py" = ["RUF001"]
 "**/__init__.py" = ["RUF022"]
 
 [tool.ruff.lint.isort]
