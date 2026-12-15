@@ -11,12 +11,16 @@ This guide walks through training MultiVoice models on Google Colab
 Colab sessions end (≤ 24 h), so every recipe is resumable and the same
 code runs unchanged on a rented GPU.
 
-!!! note "Available in Phase 1"
+!!! note "Status"
 
-    The packages and notebooks referenced here do not exist yet
-    (Phase 0). Every command on this page is **planned (Phase 1)** and
-    will run as written once the packages land. Nothing is runnable
-    today.
+    The flow **training skeleton** is runnable today: notebooks
+    `00_setup`–`03_evaluate_and_export` and
+    `python -m multivoice_models.training` train a compact model end to
+    end (the `tiny` preset is a CPU smoke test, no quality claims).
+    Phase 1 **adaptation from permissive bases**, the cleaning pipeline,
+    vocoder training, distillation, LM fine-tuning, the eval gate, and
+    ONNX export are still planned; commands for those stages are marked
+    planned below.
 
 ## Before you start
 
@@ -25,21 +29,24 @@ code runs unchanged on a rented GPU.
 - Google Drive space for checkpoints and dataset shards (or a GCS
   bucket).
 - A fork of the repository and the dataset shards prepared by
-  `01_data_prep` (see [data strategy](../explanation/data-strategy.md)).
+  `01_prepare_data` (see [data strategy](../explanation/data-strategy.md)).
 
 The notebooks are thin; all logic lives in the packages and is tested
 there ([code style](../contributing/code-style.md)):
 
-| Notebook | Purpose |
-|---|---|
-| `00_setup` | Environment, GPU check, Drive mount |
-| `01_data_prep` | Cleaning pipeline (Tajik ASR, never Whisper for Tajik) → WebDataset shards |
-| `02_train_vocoder` | Vocoder training, then fine-tuning on mels from our own acoustic model |
-| `03_train_flow` | `multivoice-flow` adaptation from the permissive base (pilot) |
-| `04_distill_flow` | Guidance distillation, ZipVoice style (4–8 NFE target) |
-| `05_finetune_lm` | `multivoice-lm` adaptation (pilot); post-training LoRA SFT → RAFT → optional DPO (Phase 2) |
-| `06_eval` | Evaluation suite (independent Tajik ASR + ground-truth CER floor) |
-| `07_export_onnx` | ONNX/TensorRT export |
+| Notebook | Status | Purpose |
+|---|---|---|
+| `00_setup` | available | Environment, GPU check, Drive mount |
+| `01_prepare_data` | available (skeleton) | Pack prepared audio+text pairs into WebDataset shards |
+| `02_train_flow` | available (skeleton) | Resumable `multivoice-flow` training (`tiny` smoke preset) |
+| `03_evaluate_and_export` | available (skeleton) | Sample mels, debug audio, export safetensors |
+| Cleaning pipeline | planned (Phase 1) | VAD, Tajik ASR (never Whisper for Tajik), alignment, filters → shards |
+| Vocoder training | planned (Phase 1) | Vocoder, then fine-tuning on mels from our own acoustic model |
+| Flow adaptation pilot | planned (Phase 1) | `multivoice-flow` adaptation from the permissive base |
+| Guidance distillation | planned (Phase 1) | ZipVoice style (4–8 NFE target) |
+| LM fine-tuning | planned (Phase 2) | `multivoice-lm` adaptation; LoRA SFT → RAFT → optional DPO |
+| Evaluation suite | planned (Phase 1) | Independent Tajik ASR + ground-truth CER floor |
+| ONNX/TensorRT export | planned (Phase 1) | Deployment export |
 
 Phase 1 training is **adaptation, not from-scratch training**: both
 families start from permissively licensed bases that cleared the
@@ -76,8 +83,12 @@ drive.mount("/content/drive")
 ```bash
 git clone https://github.com/jaloliddinsb-a11y/tts.git
 cd tts
-uv sync
+uv sync --all-packages --extra train
 ```
+
+The `train` extra pulls torch, safetensors, and soundfile. On Colab the
+notebooks install the packages with pip at a pinned commit/tag instead
+(`REPO_REF`); the trainer command is identical.
 
 ## Step 3: Cache shards to local disk
 
@@ -95,33 +106,65 @@ the Drive copy is the source of truth.
 ## Step 4: Launch a resumable run
 
 ```bash
-uv run python -m multivoice_models.train --config configs/flow_tg.yaml --resume auto
+uv run python -m multivoice_models.training --config flow_tg.toml --resume auto
 ```
 
 `--resume auto` finds the newest checkpoint in the configured
 checkpoint directory and restores model, optimizer, EMA, RNG state,
-and **data loader position**. On a fresh run it starts from the
-configured base checkpoint; after a disconnect it continues exactly
-where it stopped.
+and **data position** (epoch, batch cursor, sampler seed). On a fresh
+run it starts from scratch; after a disconnect it continues where it
+stopped. `--resume <path>` resumes from a specific `step-XXXXXXXX`
+directory. Initializing from a permissive base checkpoint is planned
+(Phase 1 pilot).
+
+The config is TOML. A minimal smoke run (the `tiny` preset is for smoke
+tests only, no quality claims):
+
+```toml
+seed = 42
+device = "auto"
+
+[model]
+preset = "tiny"
+
+[data]
+train = "/content/shards/flow_tg"
+cache_dir = "/content/shard-cache"
+batch_size = 4
+
+[optim]
+max_steps = 200
+lr = 0.0001
+warmup_steps = 20
+
+[checkpoint]
+dir = "/content/drive/MyDrive/multivoice/checkpoints/flow_tg"
+every_steps = 50
+keep_last = 3
+```
+
+`[model]` accepts `preset = "tiny"` or `"base"` plus any `FlowConfig`
+field override; `[optim]` also takes `min_lr_ratio`, `weight_decay`,
+`beta1`, `beta2`, `grad_accum`, and `clip_grad`. Training precision
+follows `model.precision` (bf16 on CUDA when supported, fp16 +
+GradScaler fallback, fp32 on CPU).
 
 ## Step 5: Checkpoint cadence
 
-Checkpoints save every N minutes (config key
-`train.checkpoint.every_minutes`, default 15) to Drive (or GCS), not to
-the ephemeral disk:
+The skeleton checkpoints every N optimizer steps (config key
+`checkpoint.every_steps`) to Drive (or GCS), not to the ephemeral disk,
+and also on SIGTERM or Ctrl-C. It keeps the last `checkpoint.keep_last`
+checkpoints plus the best-eval one. Writes are atomic (temp directory +
+rename), so a kill mid-save never corrupts the previous checkpoint.
+Checkpoints are safetensors plus a JSON sidecar
+([ADR 0008](../adr/0008-safetensors-only-checkpoints.md)); optimizer
+moment tensors live inside the training checkpoint only, and releases
+export weights alone.
 
-```yaml
-train:
-  checkpoint:
-    dir: /content/drive/MyDrive/multivoice/checkpoints/flow_tg
-    every_minutes: 15
-    keep_last: 3
-```
-
-Fifteen minutes is the default worst-case loss on a sudden disconnect;
-lower it when compute units are expensive relative to your patience.
-Checkpoints are safetensors
-([ADR 0008](../adr/0008-safetensors-only-checkpoints.md)).
+A time-based cadence (`every_minutes`, default 15, per
+[ADR 0004](../adr/0004-train-on-colab-with-portable-recipes.md)) is
+planned; until then, size `every_steps` so the worst-case loss on a
+sudden disconnect is acceptable for your compute budget.
 
 ## Step 6: Survive session limits
 
@@ -136,18 +179,22 @@ Checkpoints are safetensors
 
 ## Step 7: Monitor
 
-- TensorBoard logs go to the checkpoint directory; W&B is optional
-  (`train.logger: wandb`).
-- Watch loss curves, gradient norm, and validation samples; listen to
-  periodic audio samples — metrics alone do not catch pronunciation
-  regressions.
-- Run `06_eval` at milestones; the eval gate, not the training loss,
-  decides releases ([evaluation](../reference/evaluation.md)).
+- Metrics go to stdout and `metrics.jsonl` in the checkpoint directory
+  (step, loss, learning rate, gradient norm, eval loss). Set
+  `tensorboard = true` to also write TensorBoard event files there when
+  tensorboard is installed; W&B is planned.
+- With a dev set (`data.dev`), the eval loop logs dev loss and saves
+  sample mels as PNG when matplotlib is installed. Watch loss curves
+  and samples; listen to periodic audio — metrics alone do not catch
+  pronunciation regressions.
+- The release eval gate (independent Tajik ASR + CER floor + native
+  MOS), not the training loss, decides releases
+  ([evaluation](../reference/evaluation.md)); it is planned (Phase 1).
 
 ## Step 8: Control cost
 
-- bf16, FlashAttention/SDPA, gradient checkpointing, and gradient
-  accumulation are on by default; they cut memory and unit burn.
+- bf16 autocast, SDPA attention, and gradient accumulation cut memory
+  and unit burn; gradient checkpointing is planned.
 - Match the stage to the GPU: distillation and eval fit L4; large
   training runs want A100.
 - Stop sessions when you are done — idle Pro+ sessions still consume
@@ -163,8 +210,8 @@ similar), the recipe is unchanged:
 ```bash
 git clone https://github.com/jaloliddinsb-a11y/tts.git
 cd tts
-uv sync
-uv run python -m multivoice_models.train --config configs/flow_tg.yaml --resume auto
+uv sync --all-packages --extra train
+uv run python -m multivoice_models.training --config flow_tg.toml --resume auto
 ```
 
 Differences are environmental only: shards live on the instance disk

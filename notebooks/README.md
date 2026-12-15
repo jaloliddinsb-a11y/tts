@@ -9,13 +9,18 @@ tokens, or personal Drive paths.
 | Notebook | Status | Purpose |
 |---|---|---|
 | `00_setup.ipynb` | available | install packages, check GPU, mount Drive |
-| `01_data_prep.ipynb` | planned (Phase 1) | VAD, ASR re-transcription, alignment, filters, shards |
-| `02_train_vocoder.ipynb` | planned (Phase 1) | Vocos-style vocoder training |
-| `03_train_flow.ipynb` | planned (Phase 1) | multivoice-flow training |
-| `04_distill_flow.ipynb` | planned (Phase 1) | few-step distillation (4–8 NFE) |
-| `05_finetune_lm.ipynb` | planned (Phase 2) | multivoice-lm fine-tuning |
-| `06_eval.ipynb` | planned (Phase 1) | evaluation suite and golden test set |
-| `07_export_onnx.ipynb` | planned (Phase 1) | ONNX/TensorRT export |
+| `01_prepare_data.ipynb` | available (skeleton) | pack prepared audio+text pairs into WebDataset shards |
+| `02_train_flow.ipynb` | available (skeleton) | resumable multivoice-flow training (`tiny` smoke preset) |
+| `03_evaluate_and_export.ipynb` | available (skeleton) | sample mels, debug audio, export safetensors |
+
+The flow notebooks run the **training skeleton**: a compact
+from-scratch model that verifies the recipe end to end on CPU/Colab.
+The `tiny` preset is for smoke tests only and makes no quality claims.
+Phase 1 releases adapt permissively licensed bases
+([ADR 0010](../docs/adr/0010-adapt-permissive-bases.md)); that pilot,
+the cleaning pipeline (`multivoice-data`), vocoder training, guidance
+distillation, LM fine-tuning, the evaluation suite, and ONNX export are
+planned (Phase 1–2).
 
 See `docs/how-to/train-on-colab.md` for the full workflow, compute
 budgets, and checkpoint/resume conventions.

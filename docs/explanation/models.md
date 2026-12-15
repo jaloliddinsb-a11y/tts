@@ -95,6 +95,46 @@ Design points:
   overlap-add. Target: first audio in under 300 ms on an L4/A10-class
   GPU (target, to be confirmed by benchmark).
 
+### Training skeleton (runnable, smoke tests only)
+
+`packages/multivoice-models` ships a compact, runnable flow-matching
+skeleton so the training recipe is exercised end to end before the
+adaptation pilot. It is **not** the Phase 1 adapted base and makes no
+quality claims; the `tiny` preset (~1M parameters) exists for CPU smoke
+tests, and the `base` preset records the from-scratch design budget
+(~200M). Concrete choices where the design leaves room:
+
+- **Length handling: filler tokens.** The encoded phoneme sequence
+  occupies the first mel frames and a learned filler embedding fills
+  the rest (ZipVoice-style), so no forced-alignment duration labels are
+  needed to run the recipe. The explicit duration predictor of
+  [ADR 0002](../adr/0002-hybrid-model-family.md)
+  (`FlowConfig.duration_predictor`) belongs to the adapted Phase 1
+  base; the skeleton rejects `duration_predictor=True`.
+- **DiT blocks** use adaptive LayerNorm conditioned on the flow time
+  step, with one shared modulation network plus per-block learned
+  offsets (adaLN-single) to keep the compact preset small.
+- **Phoneme encoder**: a small pre-norm transformer over token
+  embeddings from the `multivoice-text` inventory, with a learned
+  language embedding. The `text_encoder` config name describes the
+  Phase 1 design, not the skeleton.
+- **Objective and sampler**: optimal-transport conditional flow
+  matching (`x_t = (1 - (1 - σ_min) t) x0 + t x1`, velocity target),
+  classifier-free guidance dropout of the text condition, and an
+  Euler/midpoint ODE sampler with configurable steps.
+- **Mel front end**: pure-torch log-mel (`torch.stft` + an HTK-style
+  mel filterbank), parameters from the config; no torchaudio
+  dependency.
+- **Vocoder**: a Griffin-Lim fallback implementing the `Vocoder`
+  protocol, **debugging only** — never for releases or evaluation. The
+  shared Vocos-style vocoder is planned.
+- **Speaker conditioning**: an optional global speaker embedding input;
+  the speaker prompt encoder is out of scope for the skeleton.
+
+The trainer (`multivoice_models.training`) is resumable with
+safetensors checkpoints ([ADR 0008](../adr/0008-safetensors-only-checkpoints.md));
+see [train on Colab](../how-to/train-on-colab.md).
+
 ## multivoice-lm — premium expressiveness and cloning
 
 `multivoice-lm` is the premium family (Phase 2 release): a

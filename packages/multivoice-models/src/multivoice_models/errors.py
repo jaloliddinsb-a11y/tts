@@ -11,3 +11,11 @@ class RegistryError(ModelsError):
 
 class ConfigError(ModelsError):
     """Raised when a configuration value is invalid."""
+
+
+class DataError(ModelsError):
+    """Raised when training data is malformed or unsupported."""
+
+
+class CheckpointError(ModelsError):
+    """Raised when a checkpoint cannot be read, written, or resumed."""

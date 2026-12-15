@@ -9,7 +9,16 @@ authors = [{ name = "The MultiVoice Authors" }]
 dependencies = []
 
 [project.optional-dependencies]
-train = ["torch>=2.5"]
+train = [
+    "torch>=2.5",
+    "safetensors>=0.4",
+    "soundfile>=0.13",
+    "numpy>=1.26",
+    "multivoice-text",
+]
+
+[tool.uv.sources]
+multivoice-text = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

@@ -28,9 +28,9 @@ jobs:
       - name: Sync dependencies
         run: |
           if [ -f uv.lock ]; then
-            uv sync --all-packages --frozen
+            uv sync --all-packages --extra train --frozen
           else
-            uv sync --all-packages
+            uv sync --all-packages --extra train
           fi
       - name: Ruff check
         run: uv run ruff check .
@@ -40,3 +40,18 @@ jobs:
         run: uv run mypy
       - name: Pytest with coverage
         run: uv run pytest --cov --cov-report=xml
+
+  train-cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Sync dependencies (CPU torch)
+        run: uv sync --all-packages --extra train
+      - name: Mypy (train extra)
+        run: uv run --no-sync mypy packages/multivoice-models/src
+      - name: Pytest (train extra, CPU)
+        run: uv run --no-sync pytest packages/multivoice-models/tests
