@@ -36,7 +36,28 @@ jobs:
         run: uv run ruff check .
       - name: Ruff format check
         run: uv run ruff format --check .
+      # torch is not installed here; the modules that import it are type-checked
+      # (together with their tests) in the train-cpu job. They stay reachable
+      # through imports, so their errors are silenced rather than reported.
       - name: Mypy
-        run: uv run mypy
+        run: >-
+          uv run mypy --follow-imports=silent
+          --exclude 'multivoice_models/(flow/(model|matching|mel|vocoder)|training/(trainer|checkpoint|data))\.py$'
       - name: Pytest with coverage
         run: uv run pytest --cov --cov-report=xml
+
+  train-cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      # The `cpu` extra is `train` with the CPU-only torch wheel (small, no CUDA).
+      - name: Sync dependencies (CPU torch)
+        run: uv sync --all-packages --extra cpu --frozen
+      - name: Mypy (all modules, torch installed)
+        run: uv run --no-sync mypy
+      - name: Pytest (training extra, CPU)
+        run: uv run --no-sync pytest packages/multivoice-models/tests

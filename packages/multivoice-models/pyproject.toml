@@ -8,8 +8,35 @@ license = "Apache-2.0"
 authors = [{ name = "The MultiVoice Authors" }]
 dependencies = []
 
+# The two extras install the same packages and differ only in the torch wheel:
+# `train` takes torch from PyPI (CUDA wheels on Linux, as on Colab or a rented
+# GPU); `cpu` takes the CPU-only wheel from the PyTorch index and exists for CI
+# and laptops. They are declared mutually exclusive so uv can lock both.
 [project.optional-dependencies]
-train = ["torch>=2.5"]
+train = [
+    "torch>=2.5",
+    "safetensors>=0.4",
+    "soundfile>=0.13",
+    "numpy>=1.26",
+    "multivoice-text",
+    "multivoice-data",
+]
+cpu = [
+    "torch>=2.5",
+    "safetensors>=0.4",
+    "soundfile>=0.13",
+    "numpy>=1.26",
+    "multivoice-text",
+    "multivoice-data",
+]
+
+[tool.uv]
+conflicts = [[{ extra = "train" }, { extra = "cpu" }]]
+
+[tool.uv.sources]
+multivoice-text = { workspace = true }
+multivoice-data = { workspace = true }
+torch = [{ index = "pytorch-cpu", extra = "cpu" }]
 
 [build-system]
 requires = ["hatchling"]
