@@ -130,8 +130,14 @@ copy_snapshot(
 
 `copy_snapshot` verifies the source against the recorded sizes and
 sha256 checksums, copies only the index and the archives it lists,
-verifies the copy, and replaces the destination as a whole. The copy is
-ephemeral; the Drive snapshot is the source of truth.
+verifies the copy, and replaces the destination as a whole. It stages
+in a uniquely named sibling directory, refuses overlapping source and
+destination trees, parks the replaced generation at `<dest>.old`, and
+never deletes a directory it did not create. If a disconnect hits
+between the two renames, the next call restores the old generation
+first (`recover_snapshot` does the same on its own); a foreign
+`<dest>.old` is reported, not removed. The copy is ephemeral; the Drive
+snapshot is the source of truth.
 
 ### How the trainer reads shards
 
@@ -154,8 +160,12 @@ ephemeral; the Drive snapshot is the source of truth.
   regular files; nested or hidden names, links, duplicate members, a
   sample with two audio formats, and oversize members are rejected, and
   extraction never follows symlinks in the cache.
-- **Identity.** The loaded dataset carries the index `fingerprint`
-  (None for legacy sources and JSONL manifests).
+- **Identity.** Every loaded dataset has a `fingerprint`: an ordered
+  digest of the selected records (key, split, speaker, text, token ids,
+  and the sha256 of each audio file). For indexed archives it is also
+  seeded with the producer fingerprint, the verified sha256 of every
+  listed archive, and the selected splits. Equal lengths with different
+  text or audio give different fingerprints.
 
 Point `data.train` (and `data.dev`) at the snapshot directory, for
 example `/content/shards/flow_tg`.

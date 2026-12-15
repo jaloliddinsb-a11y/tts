@@ -43,6 +43,7 @@ import math
 import random
 import signal
 import threading
+import uuid
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -63,11 +64,14 @@ from multivoice_models.flow.model import FlowModel
 from multivoice_models.training.checkpoint import (
     cleanup_temporary,
     latest_checkpoint,
+    list_checkpoints,
     load_checkpoint,
     prune_checkpoints,
+    read_best,
     restore_optimizer,
     restore_rng,
     save_checkpoint,
+    write_best,
 )
 from multivoice_models.training.config import TrainConfig
 from multivoice_models.training.data import (
@@ -195,6 +199,8 @@ class Trainer:
         self.epoch = 0
         self.batch_cursor = 0
         self.skipped_steps = 0
+        self.run_id = uuid.uuid4().hex
+        self.parent_run_id: str | None = None
         self.best_eval: float | None = None
         self._best_step: int | None = None
         self._stop = False
@@ -203,7 +209,7 @@ class Trainer:
         self._epoch_batches: tuple[int, list[list[int]]] | None = None
         self._tb: Any = None  # optional SummaryWriter; typed Any to keep the import lazy
         self._tb_failed = False
-        self._metrics_path = Path(config.checkpoint.dir) / "metrics.jsonl"
+        self._metrics_path = config.checkpoint.path / "metrics.jsonl"
 
     @staticmethod
     def _resolve_device(choice: str) -> torch.device:
@@ -291,15 +297,24 @@ class Trainer:
             CheckpointError: If an explicit resume path cannot be read, or the
                 checkpoint's recipe differs and ``allow_recipe_change`` is off.
         """
-        ckpt_dir = Path(self.config.checkpoint.dir)
+        ckpt_dir = self.config.checkpoint.path
         ckpt_dir.mkdir(parents=True, exist_ok=True)
         cleanup_temporary(ckpt_dir)
+        existing = list_checkpoints(ckpt_dir)
+        path = None
         if resume is not None:
             path = latest_checkpoint(ckpt_dir) if resume == "auto" else Path(resume)
-            if path is not None:
-                self._resume(path)
-            elif resume != "auto":
+            if path is None and resume != "auto":
                 raise CheckpointError(f"no checkpoint at {resume}")
+        if path is not None:
+            self._check_resume_namespace(path, ckpt_dir, existing)
+            self._resume(path, fork=path.parent.resolve() != ckpt_dir.resolve())
+        elif existing:
+            raise CheckpointError(
+                f"{ckpt_dir} already holds checkpoints (latest step {existing[-1][0]}); a new "
+                "run would collide with them. Resume (--resume auto), or set "
+                "checkpoint.run_name to start the run in its own namespace."
+            )
         self._init_tensorboard()
         self._signals_seen = 0
         previous = self._install_signal_handlers()
@@ -315,6 +330,25 @@ class Trainer:
                 self._tb.close()
                 self._tb = None
         self._save()
+
+    @staticmethod
+    def _check_resume_namespace(
+        path: Path, ckpt_dir: Path, existing: list[tuple[int, Path]]
+    ) -> None:
+        """Refuse rollbacks inside a namespace and forks into a used one."""
+        if path.parent.resolve() == ckpt_dir.resolve():
+            if existing and path.resolve() != existing[-1][1].resolve():
+                raise CheckpointError(
+                    f"{path} is not the newest checkpoint in {ckpt_dir} (step "
+                    f"{existing[-1][0]} exists); resuming it would overwrite that history. "
+                    "Resume the newest one, or fork by setting checkpoint.run_name to a "
+                    "new namespace."
+                )
+        elif existing:
+            raise CheckpointError(
+                f"cannot fork {path} into {ckpt_dir}: it already holds checkpoints; "
+                "choose an unused checkpoint.run_name"
+            )
 
     def _dataset_identity(self) -> dict[str, Any]:
         """Describe the training data: pipeline fingerprint, size, and length digest."""
@@ -368,8 +402,13 @@ class Trainer:
             if old.get(key) != new.get(key)
         ]
 
-    def _resume(self, path: Path) -> None:
-        """Restore model, EMA, optimizer, scaler, RNG, and data position."""
+    def _resume(self, path: Path, fork: bool = False) -> None:
+        """Restore model, EMA, optimizer, scaler, RNG, and data position.
+
+        A plain resume continues the checkpoint's run (same ``run_id``). A fork
+        (the checkpoint lives in another namespace) starts a new run that
+        records the source run as its parent.
+        """
         cp = load_checkpoint(path)
         current = json.loads(json.dumps(dataclasses.asdict(self.config.model)))
         if cp.meta["model_config"] != current:
@@ -399,8 +438,16 @@ class Trainer:
         self.epoch = int(cp.meta["epoch"])
         self.batch_cursor = 0 if reorder else int(cp.meta["batch_cursor"])
         self.skipped_steps = int(cp.meta["skipped_steps"])
+        if fork:
+            self.parent_run_id = cp.meta["run_id"]
+        else:
+            self.run_id = cp.meta["run_id"]
+            self.parent_run_id = cp.meta.get("parent_run_id")
         self.best_eval = cp.meta["best_eval"]
         self._best_step = cp.meta["best_step"]
+        pointer = read_best(path.parent)
+        if pointer and pointer["run_id"] == cp.meta["run_id"] and pointer["step"] <= cp.step:
+            self.best_eval, self._best_step = pointer["metric"], pointer["step"]
         logger.info(
             "resumed %s at step %d (epoch %d, cursor %d)",
             path,
@@ -581,10 +628,24 @@ class Trainer:
             self._tb.add_scalar("eval/loss", mean, self.step)
         if self.best_eval is None or mean < self.best_eval:
             if self.step > 0:
-                self._save(best=(mean, self.step))
+                self._record_best(mean)
             else:
                 self.best_eval = mean
         return mean
+
+    def _record_best(self, mean: float) -> None:
+        """Commit the current step (a no-op if this run already did), then point best.json at it.
+
+        The committed step's ``state.json`` is never rewritten; the pointer is
+        replaced atomically afterwards, and the in-memory record and pruning
+        follow only once it is on disk, so the previous best survives any
+        failure along the way.
+        """
+        ckpt_dir = self.config.checkpoint.path
+        self._save()
+        write_best(ckpt_dir, self.step, mean, self.run_id)
+        self.best_eval, self._best_step = mean, self.step
+        prune_checkpoints(ckpt_dir, self.config.checkpoint.keep_last, self._best_step)
 
     def _dev_loss(self, dev: FlowDataset) -> float:
         """Run the dev pass under EMA weights, restoring live weights and mode afterwards."""
@@ -654,7 +715,7 @@ class Trainer:
         except ImportError:
             logger.info("matplotlib is not installed; skipping mel sample PNGs")
             return
-        out_dir = Path(self.config.checkpoint.dir) / "samples"
+        out_dir = self.config.checkpoint.path / "samples"
         out_dir.mkdir(parents=True, exist_ok=True)
         for i in range(count):
             frames = int(batch.frame_lengths[i])
@@ -666,34 +727,30 @@ class Trainer:
             fig.savefig(out_dir / f"step-{self.step:08d}-{i}.png")
             plt.close(fig)
 
-    def _save(self, best: tuple[float, int] | None = None) -> None:
+    def _save(self) -> None:
         """Commit a checkpoint at the current optimizer step, then prune.
 
         Committed step directories are immutable, so saving a step that is
-        already on disk changes nothing. The in-memory best record is updated
-        only after the checkpoint carrying it is published, and pruning runs
-        after that, so the previous best is never removed before its successor
-        exists.
-
-        Args:
-            best: A new ``(dev_loss, step)`` best to record in this checkpoint.
+        already on disk changes nothing. ``best_eval``/``best_step`` in
+        ``state.json`` are informational; ``best.json`` is authoritative.
         """
         if self.step == 0:
             return
-        best_eval, best_step = best if best is not None else (self.best_eval, self._best_step)
         meta = {
+            "run_id": self.run_id,
+            "parent_run_id": self.parent_run_id,
             "epoch": self.epoch,
             "batch_cursor": self.batch_cursor,
             "seed": self.config.seed,
-            "best_eval": best_eval,
-            "best_step": best_step,
+            "best_eval": self.best_eval,
+            "best_step": self._best_step,
             "skipped_steps": self.skipped_steps,
             "scaler": self.scaler.state_dict(),
             "recipe": self._recipe(),
             "model_config": dataclasses.asdict(self.config.model),
             "vocab_tokens": self.vocab.tokens,
         }
-        ckpt_dir = Path(self.config.checkpoint.dir)
+        ckpt_dir = self.config.checkpoint.path
         path = save_checkpoint(
             ckpt_dir,
             self.step,
@@ -702,7 +759,6 @@ class Trainer:
             self.optimizer,
             meta,
         )
-        self.best_eval, self._best_step = best_eval, best_step
         prune_checkpoints(ckpt_dir, self.config.checkpoint.keep_last, self._best_step)
         logger.info("checkpoint %s", path)
 
@@ -716,7 +772,7 @@ class Trainer:
             logger.warning("tensorboard is not installed; continuing without it")
             self._tb_failed = True
             return
-        log_dir = Path(self.config.checkpoint.dir) / "tensorboard"
+        log_dir = self.config.checkpoint.path / "tensorboard"
         # torch's SummaryWriter is untyped; keep it behind the Any handle.
         writer: Any = SummaryWriter
         self._tb = writer(log_dir=str(log_dir))

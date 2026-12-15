@@ -20,6 +20,7 @@ Mels are precomputed in memory at dataset build time, which fits smoke
 tests and pilot shards; streaming decode is a later optimization.
 """
 
+import hashlib
 import io
 import json
 import logging
@@ -72,11 +73,14 @@ class Utterance:
 
 
 class UtteranceList(list[Utterance]):
-    """Utterances plus the identity of the data they came from.
+    """Utterances plus the identity of the shard set they came from.
 
     Attributes:
-        fingerprint: ``fingerprint`` of the verified shard ``index.json``;
-            None for JSONL manifests and unindexed (legacy) shards.
+        fingerprint: Digest of the producer fingerprint of the verified
+            ``index.json``, the verified sha256 of every listed archive and
+            the selected splits; None for JSONL manifests and unindexed
+            (legacy) shards, whose identity is the content digest that
+            ``FlowDataset.fingerprint`` always computes.
     """
 
     def __init__(self, items: Iterable[Utterance] = (), *, fingerprint: str | None = None) -> None:
@@ -285,7 +289,7 @@ def load_shards(
 
     Returns:
         Utterances ordered by shard (index order), then member key, with the
-        index ``fingerprint`` attached (None for legacy sources).
+        shard-set identity attached (see ``UtteranceList``; None for legacy sources).
 
     Raises:
         DataError: On a bad index, unsafe or inconsistent archives, a
@@ -306,7 +310,15 @@ def load_shards(
         raise DataError(
             f"shards at {source} contain no samples for splits {sorted(selection.splits)}"
         )
-    return UtteranceList(utterances, fingerprint=resolved.fingerprint)
+    identity: str | None = None
+    if resolved.indexed:
+        payload = {
+            "producer": resolved.fingerprint,
+            "shards": [ref.sha256 for ref in resolved.shards],
+            "splits": sorted(selection.splits),
+        }
+        identity = hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+    return UtteranceList(utterances, fingerprint=identity)
 
 
 def _shard_utterance(shard_stem: str, sample: ExtractedSample, fields: _Fields) -> Utterance:
@@ -393,8 +405,11 @@ class FlowDataset:
     """In-memory dataset of tokenized mels with per-sample frame lengths.
 
     Attributes:
-        fingerprint: Fingerprint of the verified shard index the utterances
-            came from; None for manifests and legacy (unindexed) shards.
+        fingerprint: Ordered content digest of the selected records (key,
+            split, speaker, text, token ids, sha256 of the audio file), seeded
+            with the verified shard-set identity when the data came from an
+            indexed archive. Two datasets with equal lengths but different
+            text or audio differ.
         keys: Utterance keys in dataset order.
         speakers: Speaker ids in dataset order (empty string when unknown).
         lengths: Mel frame counts in dataset order.
@@ -420,9 +435,8 @@ class FlowDataset:
                 than its phoneme sequence.
         """
         extractor = MelSpectrogram(config)
-        self.fingerprint: str | None = (
-            utterances.fingerprint if isinstance(utterances, UtteranceList) else None
-        )
+        source_identity = utterances.fingerprint if isinstance(utterances, UtteranceList) else None
+        digest = hashlib.sha256(json.dumps(source_identity).encode("utf-8"))
         self.keys: list[str] = [utterance.key for utterance in utterances]
         self.speakers: list[str] = [utterance.speaker for utterance in utterances]
         self._items: list[FlowSample] = []
@@ -443,10 +457,21 @@ class FlowDataset:
             audio, _ = sf.read(utterance.audio_path, dtype="float32", always_2d=True)
             waveform = torch.from_numpy(audio).mean(dim=1)
             mel = cast(Tensor, extractor(waveform))
+            record = [
+                utterance.key,
+                utterance.split,
+                utterance.speaker,
+                utterance.text,
+                list(utterance.phonemes),
+                ids,
+                _file_sha256(utterance.audio_path),
+            ]
+            digest.update(json.dumps(record, ensure_ascii=False).encode("utf-8") + b"\n")
             self._items.append(FlowSample(tuple(ids), mel, utterance.speaker))
             self.lengths.append(int(mel.shape[0]))
         if not self._items:
             raise DataError("dataset is empty")
+        self.fingerprint: str = digest.hexdigest()
 
     def __len__(self) -> int:
         """Return the number of samples."""
@@ -455,6 +480,15 @@ class FlowDataset:
     def __getitem__(self, index: int) -> FlowSample:
         """Return one sample by index."""
         return self._items[index]
+
+
+def _file_sha256(path: Path) -> str:
+    """Stream the sha256 of an audio file (its content identity)."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def collate(samples: Sequence[FlowSample], pad_id: int) -> FlowBatch:

@@ -27,11 +27,14 @@ sha256, written with ``O_EXCL | O_NOFOLLOW`` so pre-existing symlinks in
 the cache are never followed.
 """
 
+import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import tarfile
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -59,11 +62,14 @@ class ShardRef:
         path: Tar archive path.
         tag: Cache directory name for the extraction (stem plus checksum).
         num_samples: Sample count the index promises; None for legacy shards.
+        sha256: Checksum of the archive (verified against the index, or
+            computed for legacy shards); None only for hand-built refs.
     """
 
     path: Path
     tag: str
     num_samples: int | None
+    sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -144,10 +150,33 @@ def resolve_shards(source: Path, *, allow_unindexed: bool = False) -> ResolvedSh
         source,
     )
     return ResolvedShards(
-        shards=tuple(ShardRef(path, path.stem, None) for path in paths),
+        shards=tuple(_legacy_ref(path) for path in paths),
         fingerprint=None,
         indexed=False,
     )
+
+
+def _file_sha256(path: Path) -> str:
+    """Stream a file's sha256."""
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(block)
+    except OSError as exc:
+        raise DataError(f"cannot read {path}: {exc}") from exc
+    return digest.hexdigest()
+
+
+def _cache_tag(sha256: str) -> str:
+    """Cache directory name derived only from content, never from file names."""
+    return f"shard-{sha256[:24]}"
+
+
+def _legacy_ref(path: Path) -> ShardRef:
+    """Reference an unindexed archive; its cache tag comes from its checksum."""
+    sha = _file_sha256(path)
+    return ShardRef(path, _cache_tag(sha), None, sha)
 
 
 def _resolve_indexed(index_path: Path) -> ResolvedShards:
@@ -162,8 +191,9 @@ def _resolve_indexed(index_path: Path) -> ResolvedShards:
     refs = tuple(
         ShardRef(
             path=index_path.parent / info.name,
-            tag=f"{Path(info.name).stem}-{info.sha256[:16]}",
+            tag=_cache_tag(info.sha256),
             num_samples=info.num_samples,
+            sha256=info.sha256,
         )
         for info in index.shards
     )
@@ -173,15 +203,56 @@ def _resolve_indexed(index_path: Path) -> ResolvedShards:
     return ResolvedShards(shards=refs, fingerprint=fingerprint, indexed=True)
 
 
+def _same_or_nested(a: Path, b: Path) -> bool:
+    """Return True when two resolved paths are equal or one contains the other."""
+    ra, rb = a.resolve(), b.resolve()
+    return ra == rb or ra.is_relative_to(rb) or rb.is_relative_to(ra)
+
+
+def _previous_generation(dest: Path) -> Path:
+    """Sibling that holds the replaced snapshot while a publication is in flight."""
+    return dest.with_name(f"{dest.name}.old")
+
+
+def recover_snapshot(dest: Path) -> bool:
+    """Restore the previous snapshot generation after an interrupted publication.
+
+    A publication moves the current snapshot to ``<dest>.old`` before the new
+    one is renamed into place. If the process dies between the two renames,
+    ``dest`` is missing and ``<dest>.old`` holds the last good generation;
+    this puts it back, after verifying it against its index.
+
+    Args:
+        dest: The snapshot directory.
+
+    Returns:
+        True when a generation was restored.
+
+    Raises:
+        DataError: If ``<dest>.old`` exists without ``dest`` but is not an
+            intact snapshot (it is left in place for inspection).
+    """
+    previous = _previous_generation(dest)
+    if dest.exists() or not previous.is_dir():
+        return False
+    resolve_shards(previous)
+    previous.rename(dest)
+    logger.warning("restored the previous snapshot generation of %s", dest)
+    return True
+
+
 def copy_snapshot(source: Path, dest: Path) -> ResolvedShards:
     """Publish a verified copy of an indexed shard set (index plus listed archives only).
 
     Used to move pipeline output to or from Drive: unmanaged and stale
     archives next to the index are not copied, and ``dest`` never holds a
-    mixture of old and new files. The copy is built in a sibling temporary
-    directory with ``index.json`` written last, verified against its
-    checksums, and then swapped in; if anything fails, ``dest`` is left
-    untouched.
+    mixture of old and new files. The copy is built in a uniquely named
+    staging directory next to ``dest`` (index written last), verified
+    against its checksums, then swapped in by two renames with the old
+    generation parked at ``<dest>.old``. If the process dies between the
+    renames, the next call (or ``recover_snapshot``) restores the old
+    generation first. Only directories this call created are ever deleted;
+    a pre-existing ``<dest>.old`` is an error, never removed.
 
     Args:
         source: Directory (or ``index.json``) of a pipeline shard set.
@@ -192,34 +263,38 @@ def copy_snapshot(source: Path, dest: Path) -> ResolvedShards:
 
     Raises:
         DataError: If the source is not an intact indexed shard set, the
-            destination is inside the source, or the copy fails verification.
+            trees overlap, a foreign ``<dest>.old`` is in the way, or the
+            copy fails verification.
     """
-    resolved = resolve_shards(source)
+    source_dir = source.parent if source.name == INDEX_NAME else source
+    if _same_or_nested(source_dir, dest):
+        raise DataError(f"source {source_dir} and destination {dest} overlap")
+    recover_snapshot(source_dir)
+    recover_snapshot(dest)
+    resolved = resolve_shards(source_dir)
     if not resolved.indexed:
         raise DataError(f"{source} is not an indexed shard set; nothing to publish")
-    source_dir = source.parent if source.name == INDEX_NAME else source
-    if source_dir.resolve() == dest.resolve():
-        raise DataError("source and destination are the same directory")
-    staging = dest.with_name(f"{dest.name}.tmp")
-    previous = dest.with_name(f"{dest.name}.old")
+    previous = _previous_generation(dest)
+    if previous.exists():
+        raise DataError(f"{previous} already exists; inspect and remove it before publishing")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".{dest.name}.stage-", dir=dest.parent))
     try:
-        for leftover in (staging, previous):
-            if leftover.exists():
-                shutil.rmtree(leftover)
-        staging.mkdir(parents=True)
         for ref in resolved.shards:
             shutil.copyfile(ref.path, staging / ref.path.name)
         shutil.copyfile(source_dir / INDEX_NAME, staging / INDEX_NAME)  # commit point last
         copied = resolve_shards(staging)
+        parked = False
         if dest.exists():
             dest.rename(previous)
+            parked = True
         try:
             staging.rename(dest)
         except OSError:
-            if previous.exists():
+            if parked:
                 previous.rename(dest)  # keep the old snapshot if the swap fails
             raise
-        if previous.exists():
+        if parked:
             shutil.rmtree(previous)
     except OSError as exc:
         raise DataError(f"cannot publish {source} to {dest}: {exc}") from exc
@@ -228,7 +303,8 @@ def copy_snapshot(source: Path, dest: Path) -> ResolvedShards:
             shutil.rmtree(staging)
     return ResolvedShards(
         shards=tuple(
-            ShardRef(dest / ref.path.name, ref.tag, ref.num_samples) for ref in copied.shards
+            ShardRef(dest / ref.path.name, ref.tag, ref.num_samples, ref.sha256)
+            for ref in copied.shards
         ),
         fingerprint=copied.fingerprint,
         indexed=True,
@@ -348,14 +424,25 @@ def _read_metadata(
     return cast(dict[str, object], record)
 
 
+_SAFE_TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+
+
 def _prepare_cache_dir(cache_dir: Path, tag: str) -> Path:
-    """Create the per-archive cache directory; refuse a symlinked one."""
+    """Create the per-archive cache directory inside the cache root.
+
+    Refuses special or non-plain tags, a symlinked directory, and any
+    directory whose resolved location is not directly inside the root.
+    """
+    if not _SAFE_TAG.fullmatch(tag):
+        raise DataError(f"unsafe cache tag {tag!r}")
     target = cache_dir / tag
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
         if target.is_symlink():
             raise DataError(f"cache directory {target} is a symlink; refusing to extract into it")
         target.mkdir(exist_ok=True)
+        if target.resolve().parent != cache_dir.resolve():
+            raise DataError(f"cache directory {target} escapes the cache root {cache_dir}")
     except OSError as exc:
         raise DataError(f"cannot prepare cache directory {target}: {exc}") from exc
     return target

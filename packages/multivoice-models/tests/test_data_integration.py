@@ -31,7 +31,13 @@ from multivoice_models.training.data import (
     load_shards,
     write_shard,
 )
-from multivoice_models.training.shards import ShardRef, copy_snapshot, extract_shard, resolve_shards
+from multivoice_models.training.shards import (
+    ShardRef,
+    copy_snapshot,
+    extract_shard,
+    recover_snapshot,
+    resolve_shards,
+)
 from multivoice_models.training.vocab import SPACE_TOKEN, Vocab
 from multivoice_text import Frontend
 
@@ -100,7 +106,8 @@ def test_indexed_archive_reads_only_listed_shards_in_index_order(
 
 def test_fingerprint_comes_from_the_index(mixed_archive: SimpleNamespace) -> None:
     loaded = load_shards(mixed_archive.shard_dir, mixed_archive.cache)
-    assert loaded.fingerprint == mixed_archive.index.fingerprint == "fp-test-0001"
+    assert loaded.fingerprint is not None
+    assert loaded.fingerprint != mixed_archive.index.fingerprint  # also binds shard checksums
     by_index_json = load_shards(mixed_archive.shard_dir / "index.json", mixed_archive.cache)
     assert by_index_json.fingerprint == loaded.fingerprint
 
@@ -108,12 +115,9 @@ def test_fingerprint_comes_from_the_index(mixed_archive: SimpleNamespace) -> Non
 def test_index_without_fingerprint_still_identifies_the_data(
     kit: SimpleNamespace, tmp_path: Path
 ) -> None:
-    index = kit.build_archive(
-        tmp_path / "s", [kit.Spec("k-1", "Салом", "s", "train")], fingerprint=None
-    )
+    kit.build_archive(tmp_path / "s", [kit.Spec("k-1", "Салом", "s", "train")], fingerprint=None)
     loaded = load_shards(tmp_path / "s", tmp_path / "c")
     assert loaded.fingerprint is not None
-    assert index.shards[0].sha256 in loaded.fingerprint
 
 
 def test_missing_indexed_shard_is_an_error(mixed_archive: SimpleNamespace) -> None:
@@ -266,7 +270,7 @@ def test_training_text_is_rephonemized_with_inference_frontend(
     assert list(dataset[two_words].tokens) == expected
     space_id = vocab.encode_phonemes([SPACE_TOKEN])[0]
     assert space_id in dataset[two_words].tokens  # word boundary kept, unlike the sidecar
-    assert dataset.fingerprint == loaded.fingerprint
+    assert isinstance(dataset.fingerprint, str)
     assert dataset.keys == [u.key for u in loaded]
     assert dataset.speakers == [u.speaker for u in loaded]
 
@@ -521,7 +525,7 @@ def test_copy_snapshot_copies_only_the_index_and_listed_shards(
     copied = copy_snapshot(mixed_archive.shard_dir, dest)
     expected = {"index.json", *(info.name for info in mixed_archive.index.shards)}
     assert {p.name for p in dest.iterdir()} == expected
-    assert copied.fingerprint == mixed_archive.index.fingerprint
+    assert copied.fingerprint == mixed_archive.index.fingerprint  # producer identity kept
     assert not (dest.parent / "flow_tg.tmp").exists()
     assert not (dest.parent / "flow_tg.old").exists()
     loaded = load_shards(dest, tmp_path / "cache", splits=("train",))
@@ -546,3 +550,165 @@ def test_copy_snapshot_requires_an_index(tmp_path: Path) -> None:
     (tmp_path / "plain" / "a.tar").write_bytes(b"x")
     with pytest.raises(DataError, match="no index"):
         copy_snapshot(tmp_path / "plain", tmp_path / "out")
+
+
+# --- dataset identity ------------------------------------------------------------------
+
+
+def _manifest(
+    directory: Path, kit: SimpleNamespace, rows: list[tuple[str, int]], name: str = "m.jsonl"
+) -> Path:
+    import soundfile as sf
+
+    directory.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for i, (text, tone_seed) in enumerate(rows):
+        sf.write(directory / f"a{i}.flac", kit.tone(tone_seed, 0.6), 24000, subtype="PCM_16")
+        lines.append(
+            json.dumps(
+                {"audio_path": f"a{i}.flac", "text": text, "speaker_id": "s", "split": "train"}
+            )
+        )
+    path = directory / name
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def _dataset(manifest: Path) -> FlowDataset:
+    return FlowDataset(
+        load_manifest(manifest), FlowConfig.tiny(), Vocab.for_language("tg"), Frontend("tg")
+    )
+
+
+def test_dataset_fingerprint_follows_text_and_audio_not_just_lengths(
+    tmp_path: Path, kit: SimpleNamespace
+) -> None:
+    base = _dataset(_manifest(tmp_path / "a", kit, [("Салом", 1), ("Хайр", 2)]))
+    same = _dataset(_manifest(tmp_path / "b", kit, [("Салом", 1), ("Хайр", 2)]))
+    other_text = _dataset(_manifest(tmp_path / "c", kit, [("Салом", 1), ("Китоб", 2)]))
+    other_audio = _dataset(_manifest(tmp_path / "d", kit, [("Салом", 1), ("Хайр", 5)]))
+    assert base.lengths == other_text.lengths == other_audio.lengths
+    assert base.fingerprint == same.fingerprint
+    assert len({base.fingerprint, other_text.fingerprint, other_audio.fingerprint}) == 3
+
+
+def test_indexed_identity_covers_producer_fingerprint_checksums_and_splits(
+    tmp_path: Path, kit: SimpleNamespace
+) -> None:
+    specs = [kit.Spec("k-1", "Салом", "s", "train"), kit.Spec("k-2", "Хайр", "t", "dev")]
+    kit.build_archive(tmp_path / "a", specs, fingerprint="fp-1")
+    kit.build_archive(tmp_path / "b", specs, fingerprint="fp-2")
+    one = load_shards(tmp_path / "a", tmp_path / "c", splits=("train",)).fingerprint
+    two = load_shards(tmp_path / "b", tmp_path / "c", splits=("train",)).fingerprint
+    dev = load_shards(tmp_path / "a", tmp_path / "c", splits=("dev",)).fingerprint
+    again = load_shards(tmp_path / "a", tmp_path / "c2", splits=("train",)).fingerprint
+    assert one == again
+    assert len({one, two, dev}) == 3
+
+
+# --- legacy cache containment -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["...tar", "..tar", ".tar", "a b.tar", "-x.tar"])
+def test_special_legacy_archive_names_cannot_escape_the_cache(
+    tmp_path: Path, kit: SimpleNamespace, name: str
+) -> None:
+    root = tmp_path / "root"
+    cache = root / "cache"
+    cache.mkdir(parents=True)
+    victim = root / "00000000.flac"
+    victim.write_bytes(b"victim")
+    metadata = {"text": "Салом", "speaker": "s", "split": "train"}
+    write_shard(tmp_path / "src" / name, [ShardSample("k1", _flac_bytes(kit), ".flac", metadata)])
+    loaded = load_shards(tmp_path / "src", cache, allow_unindexed=True)
+    assert victim.read_bytes() == b"victim"
+    assert loaded[0].audio_path.resolve().parent.parent == cache.resolve()
+    assert [p.name.startswith("shard-") for p in cache.iterdir()] == [True]
+
+
+@pytest.mark.parametrize("tag", ["..", ".", "a/b", "../x", "", ".hidden", "a\\b"])
+def test_cache_tags_must_be_plain(tmp_path: Path, tag: str) -> None:
+    tar_path = _make_tar(tmp_path / "x.tar", _sample_members())
+    with pytest.raises(DataError, match="unsafe cache tag"):
+        extract_shard(ShardRef(tar_path, tag, None), tmp_path / "cache")
+
+
+# --- snapshot publication safety ---------------------------------------------------------
+
+
+def test_copy_snapshot_never_deletes_foreign_tmp_or_old_directories(
+    tmp_path: Path, mixed_archive: SimpleNamespace
+) -> None:
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    foreign_tmp = drive / "flow_tg.tmp"
+    foreign_tmp.mkdir()
+    (foreign_tmp / "precious.txt").write_text("mine", encoding="utf-8")
+    copy_snapshot(mixed_archive.shard_dir, drive / "flow_tg")
+    assert (foreign_tmp / "precious.txt").read_text(encoding="utf-8") == "mine"
+    foreign_old = drive / "flow_tg.old"
+    foreign_old.mkdir()
+    (foreign_old / "precious.txt").write_text("keep", encoding="utf-8")
+    before = sorted(p.name for p in (drive / "flow_tg").iterdir())
+    with pytest.raises(DataError, match="already exists"):
+        copy_snapshot(mixed_archive.shard_dir, drive / "flow_tg")
+    assert (foreign_old / "precious.txt").read_text(encoding="utf-8") == "keep"
+    assert sorted(p.name for p in (drive / "flow_tg").iterdir()) == before
+    assert sorted(p.name for p in drive.iterdir()) == ["flow_tg", "flow_tg.old", "flow_tg.tmp"]
+
+
+def test_interrupt_between_the_two_renames_is_recovered(
+    tmp_path: Path, mixed_archive: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dest = tmp_path / "drive" / "flow_tg"
+    copy_snapshot(mixed_archive.shard_dir, dest)
+    old_files = sorted(p.name for p in dest.iterdir())
+    real_rename = Path.rename
+    calls: list[Path] = []
+
+    def dying_rename(self: Path, target: str | os.PathLike[str]) -> Path:
+        calls.append(self)
+        if len(calls) == 2:  # the staging -> dest rename: the process "dies" here
+            raise KeyboardInterrupt
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", dying_rename)
+    with pytest.raises(KeyboardInterrupt):
+        copy_snapshot(mixed_archive.shard_dir, dest)
+    monkeypatch.undo()
+    assert not dest.exists()
+    assert (dest.parent / "flow_tg.old").is_dir()  # the only good generation survives
+    assert recover_snapshot(dest)
+    assert sorted(p.name for p in dest.iterdir()) == old_files
+    load_shards(dest, tmp_path / "cache")
+
+
+def test_next_publication_restores_before_replacing(
+    tmp_path: Path, mixed_archive: SimpleNamespace
+) -> None:
+    dest = tmp_path / "drive" / "flow_tg"
+    copy_snapshot(mixed_archive.shard_dir, dest)
+    dest.rename(dest.with_name("flow_tg.old"))  # state left by a crash between the renames
+    copy_snapshot(mixed_archive.shard_dir, dest)
+    assert dest.is_dir()
+    assert not dest.with_name("flow_tg.old").exists()
+    load_shards(dest, tmp_path / "cache")
+
+
+def test_recover_refuses_a_broken_previous_generation(tmp_path: Path) -> None:
+    (tmp_path / "x.old").mkdir()
+    (tmp_path / "x.old" / "junk.txt").write_text("not a snapshot", encoding="utf-8")
+    with pytest.raises(DataError):
+        recover_snapshot(tmp_path / "x")
+    assert (tmp_path / "x.old" / "junk.txt").exists()
+
+
+def test_copy_snapshot_rejects_overlapping_trees(
+    tmp_path: Path, mixed_archive: SimpleNamespace
+) -> None:
+    source = mixed_archive.shard_dir
+    for dest in (source, source / "inner", source.parent, source.parent.parent):
+        with pytest.raises(DataError, match="overlap"):
+            copy_snapshot(source, dest)
+    assert not (source / "inner").exists()
+    assert (source / "index.json").is_file()

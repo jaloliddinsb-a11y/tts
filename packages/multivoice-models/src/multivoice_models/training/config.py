@@ -37,6 +37,7 @@ Example (all sections except ``[data]`` and ``[checkpoint]`` are optional)::
     dir = "checkpoints/flow_tg"
     every_steps = 100
     keep_last = 3
+    # run_name = "exp2"   # separate namespace; required to start a second run in `dir`
 
 Resuming (``--resume``) restores the sampler seed and checks that the
 checkpoint's recipe (seed, batch size, shuffle, gradient accumulation,
@@ -144,11 +145,16 @@ class CheckpointConfig:
         dir: Checkpoint directory (Drive/GCS/persistent volume, not ephemeral).
         every_steps: Save every N optimizer steps (also on SIGTERM/interrupt).
         keep_last: Keep the newest N checkpoints plus the best-eval one.
+        run_name: Optional namespace: checkpoints, metrics, and samples go to
+            ``<dir>/<run_name>``. A fresh run is refused in a directory that
+            already holds checkpoints, so a second run in the same ``dir``
+            needs its own ``run_name`` (it is also how a resume is forked).
     """
 
     dir: str
     every_steps: int = 100
     keep_last: int = 3
+    run_name: str | None = None
 
     def __post_init__(self) -> None:
         """Validate the checkpoint settings."""
@@ -157,6 +163,20 @@ class CheckpointConfig:
             raise ConfigError("checkpoint.dir must be a non-empty path")
         if self.every_steps <= 0 or self.keep_last <= 0:
             raise ConfigError("checkpoint.every_steps and keep_last must be positive")
+        name = self.run_name
+        if name is not None and (
+            not name or name.startswith((".", "step-")) or name != Path(name).name or "\\" in name
+        ):
+            raise ConfigError(
+                "checkpoint.run_name must be a plain directory name "
+                "(no separators, not starting with '.' or 'step-')"
+            )
+
+    @property
+    def path(self) -> Path:
+        """Return the directory this run writes to (``dir`` plus the optional run name)."""
+        base = Path(self.dir)
+        return base / self.run_name if self.run_name is not None else base
 
 
 @dataclass(frozen=True)

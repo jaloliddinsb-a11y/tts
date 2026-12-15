@@ -694,7 +694,8 @@ def test_resume_restores_the_recorded_recipe(tmp_path: Path, tiny_data: SimpleNa
         "max_steps": 6,
     }
     assert recipe["dataset"]["size"] == 6
-    assert recipe["dataset"]["fingerprint"] == tiny_data.index.fingerprint
+    assert isinstance(recipe["dataset"]["fingerprint"], str)
+    assert recipe["dataset"]["fingerprint"]
 
 
 # --- M6: scaler state and skipped steps ------------------------------------
@@ -970,3 +971,153 @@ def test_cleanup_removes_only_temporary_leftovers(tmp_path: Path) -> None:
     keep = _save_small(tmp_path, 5)
     cleanup_temporary(tmp_path)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["samples", keep.name]
+
+
+# --- run identity and checkpoint namespaces --------------------------------
+
+
+def _state(path: Path) -> dict[str, object]:
+    return json.loads((path / "state.json").read_text(encoding="utf-8"))
+
+
+def test_fresh_run_is_rejected_in_a_directory_with_checkpoints(
+    tmp_path: Path, tiny_data: SimpleNamespace
+) -> None:
+    config = _config(tmp_path, tiny_data.shard_dir, max_steps=4, every=2)
+    run_a = Trainer(config)
+    run_a.fit()
+    directory = Path(config.checkpoint.dir)
+    before = {p.name: _digest(p) for p in directory.glob("step-*")}
+    run_b = Trainer(dataclasses.replace(config, seed=config.seed + 1))
+    with pytest.raises(CheckpointError, match="run_name"):
+        run_b.fit()
+    assert {p.name: _digest(p) for p in directory.glob("step-*")} == before
+    assert run_b.step == 0
+    # A separate namespace is the explicit way to start another run.
+    named = dataclasses.replace(config.checkpoint, run_name="second")
+    run_c = Trainer(dataclasses.replace(config, seed=config.seed + 1, checkpoint=named))
+    run_c.fit()
+    assert _steps(directory / "second") == [2, 4]
+    assert {p.name: _digest(p) for p in directory.glob("step-*")} == before
+    assert _state(directory / "second" / "step-00000004")["run_id"] == run_c.run_id
+    assert run_c.run_id != run_a.run_id
+
+
+def test_same_step_of_another_run_is_never_taken_as_a_successful_save(tmp_path: Path) -> None:
+    model = torch.nn.Linear(3, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    ema = {n: p.detach().clone() for n, p in model.named_parameters()}
+    meta = {"run_id": "run-a", "epoch": 0, "batch_cursor": 1, "recipe": {"seed": 1}}
+    first = save_checkpoint(tmp_path, 10, model, ema, optimizer, meta)
+    before = _digest(first)
+    # Same run, same state: an idempotent no-op.
+    assert save_checkpoint(tmp_path, 10, model, ema, optimizer, meta) == first
+    with pytest.raises(CheckpointError, match="different run"):
+        save_checkpoint(tmp_path, 10, model, ema, optimizer, {**meta, "run_id": "run-b"})
+    with pytest.raises(CheckpointError, match="different state"):
+        save_checkpoint(tmp_path, 10, model, ema, optimizer, {**meta, "batch_cursor": 2})
+    with pytest.raises(CheckpointError, match="different run"):
+        save_checkpoint(
+            tmp_path, 10, model, ema, optimizer, {**meta, "recipe": {"seed": 2}, "run_id": "x"}
+        )
+    assert _digest(first) == before
+
+
+def test_resuming_an_older_checkpoint_in_place_is_refused(
+    tmp_path: Path, tiny_data: SimpleNamespace
+) -> None:
+    config = _config(tmp_path, tiny_data.shard_dir, max_steps=6, every=2)
+    run_a = Trainer(config)
+    run_a.fit()
+    directory = Path(config.checkpoint.dir)
+    before = {p.name: _digest(p) for p in directory.glob("step-*")}
+    older = directory / "step-00000002"
+    with pytest.raises(CheckpointError, match="not the newest"):
+        Trainer(config).fit(resume=str(older))
+    assert {p.name: _digest(p) for p in directory.glob("step-*")} == before
+
+    # Forking into a fresh namespace is allowed and starts a new run.
+    forked_cfg = dataclasses.replace(
+        config, checkpoint=dataclasses.replace(config.checkpoint, run_name="fork")
+    )
+    forked = Trainer(forked_cfg)
+    forked.fit(resume=str(older))
+    assert forked.step == 6
+    assert forked.run_id != run_a.run_id
+    final = _state(directory / "fork" / "step-00000006")
+    assert final["run_id"] == forked.run_id
+    assert final["parent_run_id"] == run_a.run_id
+    assert {p.name: _digest(p) for p in directory.glob("step-*")} == before
+    # A used namespace cannot receive another fork.
+    with pytest.raises(CheckpointError, match="unused"):
+        Trainer(forked_cfg).fit(resume=str(older))
+
+
+def test_plain_resume_keeps_the_run_identity(tmp_path: Path, tiny_data: SimpleNamespace) -> None:
+    config = _config(tmp_path, tiny_data.shard_dir, max_steps=6, every=2)
+    first = _stopping(2)(config)
+    first.fit()
+    resumed = Trainer(config)
+    resumed.fit(resume="auto")
+    assert resumed.run_id == first.run_id
+    assert _state(Path(config.checkpoint.dir) / "step-00000006")["run_id"] == first.run_id
+
+
+@pytest.mark.parametrize("name", ["", ".hidden", "step-00000001", "a/b", "..", "a\\b"])
+def test_run_name_must_be_a_plain_directory_name(name: str) -> None:
+    with pytest.raises(ConfigError):
+        CheckpointConfig(dir="c", run_name=name)
+
+
+# --- best.json pointer ------------------------------------------------------
+
+
+def test_best_on_an_already_committed_step_uses_the_pointer(
+    tmp_path: Path, tiny_data: SimpleNamespace
+) -> None:
+    base = _config(
+        tmp_path, tiny_data.shard_dir, max_steps=4, dev=str(tiny_data.dev), every=2, keep_last=1
+    )
+    config = dataclasses.replace(base, eval_every_steps=1000)
+    trainer = _scripted([1.5, 1.0, 2.0])(config)
+    trainer.fit()  # steps 2 and 4 committed, none of them an eval step
+    directory = Path(config.checkpoint.dir)
+    committed = _digest(directory / "step-00000004")
+    assert trainer.evaluate() == 1.5  # new best on committed step 4: must not raise
+    pointer = json.loads((directory / "best.json").read_text(encoding="utf-8"))
+    assert pointer == {"step": 4, "metric": 1.5, "run_id": trainer.run_id}
+    assert _digest(directory / "step-00000004") == committed  # immutable
+    assert trainer.evaluate() == 1.0  # improves again on the same step
+    assert json.loads((directory / "best.json").read_text(encoding="utf-8"))["metric"] == 1.0
+    assert trainer.evaluate() == 2.0  # worse: pointer unchanged
+    assert json.loads((directory / "best.json").read_text(encoding="utf-8"))["metric"] == 1.0
+    assert (trainer.best_eval, trainer._best_step) == (1.0, 4)
+    assert not [p for p in directory.iterdir() if p.name.startswith(".tmp-best")]
+
+
+def test_prune_keeps_the_step_named_by_the_pointer(tmp_path: Path) -> None:
+    for step in (10, 20, 30):
+        _save_small(tmp_path, step)
+    checkpoint_module.write_best(tmp_path, 10, 0.5, "r")
+    prune_checkpoints(tmp_path, keep_last=1, best_step=None)
+    assert [step for step, _ in list_checkpoints(tmp_path)] == [10, 30]
+    assert checkpoint_module.read_best(tmp_path) == {"step": 10, "metric": 0.5, "run_id": "r"}
+    (tmp_path / "best.json").write_text("garbage", encoding="utf-8")
+    assert checkpoint_module.read_best(tmp_path) is None
+
+
+def test_resume_reads_best_from_the_pointer(tmp_path: Path, tiny_data: SimpleNamespace) -> None:
+    base = _config(
+        tmp_path, tiny_data.shard_dir, max_steps=4, dev=str(tiny_data.dev), every=2, keep_last=1
+    )
+    config = base
+    trainer = _scripted([0.75])(config)
+    trainer.fit()
+    trainer.evaluate()  # best at the committed final step, recorded only in best.json
+    longer = dataclasses.replace(
+        config, optim=dataclasses.replace(config.optim, max_steps=6), allow_recipe_change=True
+    )
+    resumed = Trainer(longer)
+    resumed.fit(resume="auto")
+    assert resumed.run_id == trainer.run_id
+    assert (resumed.best_eval, resumed._best_step) == (0.75, 4)

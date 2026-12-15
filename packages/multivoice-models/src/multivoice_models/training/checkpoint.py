@@ -179,6 +179,66 @@ def _optimizer_tensors(optimizer: torch.optim.Optimizer) -> tuple[dict[str, Tens
     return tensors, groups
 
 
+_IDENTITY_KEYS = (
+    "run_id",
+    "epoch",
+    "batch_cursor",
+    "skipped_steps",
+    "scaler",
+    "recipe",
+)
+
+
+_BEST_FILE = "best.json"
+
+
+def write_best(directory: Path, step: int, metric: float, run_id: str | None) -> None:
+    """Atomically record which committed step holds the best dev loss.
+
+    The pointer lives next to the step directories, so the immutable
+    ``state.json`` of a committed step never has to change when a later
+    evaluation of the same step improves on the previous best.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    tmp = directory / f".tmp-best-{os.getpid()}.json"
+    tmp.write_text(json.dumps({"step": step, "metric": metric, "run_id": run_id}), encoding="utf-8")
+    _fsync_file(tmp)
+    os.replace(tmp, directory / _BEST_FILE)
+    _fsync_dir(directory)
+
+
+def read_best(directory: Path) -> dict[str, Any] | None:
+    """Return the best-eval pointer (step, metric, run_id), or None if absent or invalid."""
+    try:
+        data = json.loads((directory / _BEST_FILE).read_text(encoding="utf-8"))
+        return {
+            "step": int(data["step"]),
+            "metric": float(data["metric"]),
+            "run_id": data.get("run_id"),
+        }
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _require_same_state(existing: Path, meta: dict[str, Any]) -> None:
+    """Allow skipping a save only if the committed step is this run's identical state.
+
+    Raises:
+        CheckpointError: If the committed directory belongs to another run or
+            records a different state for the same step.
+    """
+    saved = json.loads((existing / _STATE_FILE).read_text(encoding="utf-8"))
+    differing = [
+        key for key in _IDENTITY_KEYS if json.loads(json.dumps(meta.get(key))) != saved.get(key)
+    ]
+    if differing:
+        raise CheckpointError(
+            f"{existing} is already committed by "
+            + ("a different run" if "run_id" in differing else "this run with a different state")
+            + f" (differs in: {', '.join(differing)}); committed checkpoints are never replaced"
+        )
+
+
 def save_checkpoint(
     directory: Path,
     step: int,
@@ -189,8 +249,9 @@ def save_checkpoint(
 ) -> Path:
     """Atomically commit one checkpoint and return its directory.
 
-    A step that is already committed (complete) is never rewritten: the
-    existing directory is returned unchanged.
+    A step that is already committed (complete) is never rewritten. It is
+    returned unchanged only when it belongs to the same run (``meta["run_id"]``)
+    and records the same state; anything else is an error.
 
     Args:
         directory: Checkpoint root (created if missing).
@@ -206,11 +267,13 @@ def save_checkpoint(
 
     Raises:
         CheckpointError: If the final name is taken by something that is not
-            a complete checkpoint (it is never overwritten or deleted).
+            a complete checkpoint, or by a checkpoint of another run or state
+            (it is never overwritten or deleted).
     """
     directory.mkdir(parents=True, exist_ok=True)
     final = _step_dir(directory, step)
     if is_complete(final):
+        _require_same_state(final, meta)
         return final
     if final.exists() or final.is_symlink():
         raise CheckpointError(f"{final} exists but is not a complete checkpoint; refusing to touch")
@@ -320,15 +383,18 @@ def prune_checkpoints(directory: Path, keep_last: int, best_step: int | None) ->
     Args:
         directory: Checkpoint root.
         keep_last: Number of newest complete checkpoints to keep.
-        best_step: Step of the best-eval checkpoint to keep, if any.
+        best_step: Step of the best-eval checkpoint to keep, if any. The step
+            named by ``best.json`` is always kept as well.
 
     Returns:
         The directories that were removed.
     """
     found = list_checkpoints(directory)
     keep = {path for _, path in found[-keep_last:]}
-    if best_step is not None:
-        keep.add(_step_dir(directory, best_step))
+    pointer = read_best(directory)
+    for step in (best_step, pointer["step"] if pointer else None):
+        if step is not None:
+            keep.add(_step_dir(directory, step))
     removed = []
     for step, path in found:
         if path in keep:

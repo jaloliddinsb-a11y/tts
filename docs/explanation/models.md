@@ -168,8 +168,23 @@ see [train on Colab](../how-to/train-on-colab.md). Its consistency rules:
   never rewritten (saving a committed step is a no-op). `state.json`
   records every file's size, discovery accepts only complete
   directories, and pruning touches only complete, canonically named
-  ones. A new best dev loss is committed immediately, and the previous
-  best is kept until its successor is published.
+  ones. A new best dev loss is committed immediately (or, if this
+  run already committed that step, the existing directory is reused) and
+  recorded in an atomically replaced `best.json` (step, metric, `run_id`)
+  next to the step directories; the immutable `state.json` is never
+  edited. Pruning and resume read the pointer, and the previous best is
+  kept until the pointer moves.
+- **Run identity.** Every run has a `run_id`, stored in `state.json`
+  (a fork also records `parent_run_id`). A fresh run is refused in a
+  checkpoint directory that already holds checkpoints; set
+  `checkpoint.run_name` to give it its own namespace
+  (`<dir>/<run_name>`). Resuming checkpoints inside a directory is only
+  allowed from the newest one, so history is never overwritten; to branch
+  from an older checkpoint, resume it with a new, unused `run_name`,
+  which starts a new run (new `run_id`) that records its parent. Skipping
+  a repeated save of a committed step is only allowed when that directory
+  has the same `run_id` and the same recorded state; anything else is an
+  error, never a silent success.
 - **Skipped steps.** A step with non-finite gradients (an fp16 overflow
   the GradScaler skips, or NaN/Inf without a scaler) changes nothing:
   the step counter, EMA, and learning-rate schedule do not advance. The
