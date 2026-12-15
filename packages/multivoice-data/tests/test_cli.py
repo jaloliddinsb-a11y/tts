@@ -8,8 +8,9 @@ import soundfile as sf
 from multivoice_audio import approximate_loudness_lufs
 from multivoice_data import cli
 from multivoice_data.cli import load_config, main
+from multivoice_data.errors import ShardError
 from multivoice_data.manifest import read_manifest, read_rejections
-from multivoice_data.shard import read_index, read_shard, verify_shards
+from multivoice_data.shard import read_index, read_shard, verify_index_complete, verify_shards
 
 TEXT = "Салом, ин санҷиши сифати садо аст."
 
@@ -429,3 +430,106 @@ class TestSecondReviewRegressions:
         assert main(["shard", "--config", str(config)]) == 0
         assert not stale.exists()
         verify_shards(shards / "index.json")
+
+
+def _write_recording(base, audio, text, config_extra=""):
+    recordings = base / "recordings"
+    recordings.mkdir()
+    sf.write(recordings / "rec.wav", audio, 16000, subtype="PCM_16")
+    (base / "transcripts.tsv").write_text(f"rec.wav\tspk\t{text}\n", encoding="utf-8")
+    config = base / "pipeline.toml"
+    config.write_text(CONFIG + config_extra, encoding="utf-8")
+    return config
+
+
+def _downgrade_cache(work):
+    """Rewrite cache.json the way the previous round wrote segment entries."""
+    cache_path = work / "cache.json"
+    cache = json.loads(cache_path.read_text(encoding="utf-8"))
+    legacy = {}
+    for key, entry in cache.items():
+        if key.startswith("segment"):
+            for row in entry["rows"]:
+                row.pop("noise_floor_db", None)
+            entry.pop("schema", None)
+            key = "segment:" + key.split(":", 1)[1]
+        legacy[key] = entry
+    cache_path.write_text(json.dumps(legacy), encoding="utf-8")
+
+
+class TestThirdReviewSegmentCache:
+    def _upgrade_matches_fresh(self, tmp_path, audio, text, extra):
+        """Build fresh, build under a previous-format cache, return the upgraded work dir."""
+        fresh_dir = tmp_path / "fresh"
+        fresh_dir.mkdir()
+        upgraded_dir = tmp_path / "upgraded"
+        upgraded_dir.mkdir()
+        fresh = _write_recording(fresh_dir, audio, text, extra)
+        upgraded = _write_recording(upgraded_dir, audio, text, extra)
+        assert main(["run", "--config", str(fresh)]) == 0
+        assert main(["run", "--config", str(upgraded)]) == 0
+        work = upgraded_dir / "work"
+        _downgrade_cache(work)
+        (work / "segments.jsonl").unlink()
+        assert main(["run", "--config", str(upgraded)]) == 0
+        for name in ("segments.jsonl", "accepted.jsonl", "rejected.jsonl"):
+            assert (work / name).read_bytes() == (fresh_dir / "work" / name).read_bytes()
+        return work
+
+    def test_legacy_cache_keeps_long_utterance_snr(self, tmp_path, burst, pause):
+        audio = np.concatenate([pause(1.0, 1), burst(8.0, 2), pause(1.0, 3)])
+        work = self._upgrade_matches_fresh(tmp_path, audio, " ".join([TEXT] * 4), "")
+        accepted = read_manifest(work / "accepted.jsonl")
+        assert len(accepted) == 1
+        assert accepted[0].quality is not None
+        assert accepted[0].quality.snr_db > 30.0
+        assert read_rejections(work / "rejected.jsonl") == []
+
+    def test_legacy_cache_keeps_partial_transcript_blocked(self, tmp_path, burst, pause):
+        audio = np.concatenate(
+            [pause(0.3, 1), burst(0.15, 2), pause(1.0, 3), burst(1.7, 4), pause(0.3, 5)]
+        )
+        extra = "\n[segment]\nmax_duration_s = 2.0\n"
+        work = self._upgrade_matches_fresh(tmp_path, audio, TEXT, extra)
+        assert read_manifest(work / "segments.jsonl")[0].text == ""
+        assert len(read_rejections(work / "rejected.jsonl")) == 1
+
+    def test_entry_without_noise_floor_or_schema_is_a_miss(self, tmp_path, burst, pause):
+        audio = np.concatenate([pause(0.3, 1), burst(1.7, 2), pause(0.3, 3)])
+        config = _write_recording(tmp_path, audio, TEXT)
+        assert main(["segment", "--config", str(config)]) == 0
+        work = tmp_path / "work"
+        cache = json.loads((work / "cache.json").read_text(encoding="utf-8"))
+        (entry,) = cache.values()
+        assert entry["schema"] == cli._SEGMENT_CACHE_SCHEMA
+        assert cli._segment_cache_valid(work, entry)
+        for mutate in (
+            lambda e: e.pop("schema"),
+            lambda e: e.update(schema=cli._SEGMENT_CACHE_SCHEMA - 1),
+            lambda e: [r.pop("noise_floor_db") for r in e["rows"]],
+            lambda e: [r.update(noise_floor_db=None) for r in e["rows"]],
+        ):
+            broken = json.loads(json.dumps(entry))
+            mutate(broken)
+            assert not cli._segment_cache_valid(work, broken)
+
+
+class TestThirdReviewShards:
+    SMALL_SHARDS = CONFIG.replace("shard_mb = 256.0", "shard_mb = 0.001")
+
+    def test_incomplete_index_triggers_rebuild_not_deletion(self, tmp_path, clean_utterance):
+        config = _build(tmp_path, clean_utterance, self.SMALL_SHARDS, n=3)
+        assert main(["run", "--config", str(config)]) == 0
+        shards = tmp_path / "work" / "shards"
+        original = _snapshot(tmp_path)
+        assert len([n for n in original if n.endswith(".tar")]) >= 2
+        data = json.loads((shards / "index.json").read_text(encoding="utf-8"))
+        dropped = data["shards"].pop()
+        data["num_samples"] -= dropped["num_samples"]
+        data["total_bytes"] -= dropped["size_bytes"]
+        (shards / "index.json").write_text(json.dumps(data), encoding="utf-8")
+        with pytest.raises(ShardError):
+            verify_index_complete(shards / "index.json", {"rec-0-0000", "rec-1-0000", "rec-2-0000"})
+        assert main(["shard", "--config", str(config)]) == 0
+        # The valid archives survive and the index is whole again.
+        assert _snapshot(tmp_path) == original

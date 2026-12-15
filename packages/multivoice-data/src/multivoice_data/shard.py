@@ -23,10 +23,11 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import tarfile
 import tempfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Self, cast
@@ -39,6 +40,7 @@ from multivoice_data.errors import DataError, ShardError
 
 _AUDIO_FORMATS = {"flac": "FLAC", "wav": "WAV"}
 _TAR_OVERHEAD_PER_FILE = 1024
+_MANAGED_SHARD = re.compile(r"[^/\\]+-\d{5,}\.tar")
 
 
 @dataclass(frozen=True)
@@ -147,6 +149,10 @@ class ShardIndex:
             raise ShardError("index contains duplicate shard names")
         if not isinstance(data["num_samples"], int) or not isinstance(data["total_bytes"], int):
             raise ShardError("index totals must be integers")
+        if data["num_samples"] != sum(info.num_samples for info in shards):
+            raise ShardError("index num_samples does not match its shard entries")
+        if data["total_bytes"] != sum(info.size_bytes for info in shards):
+            raise ShardError("index total_bytes does not match its shard entries")
         manifest = data["manifest_sha256"]
         if manifest is not None and not isinstance(manifest, str):
             raise ShardError("index 'manifest_sha256' must be a string or null")
@@ -202,20 +208,32 @@ def _is_managed_name(name: str, prefix: str) -> bool:
     return number.isdigit() and len(number) >= 5 and Path(name).name == name
 
 
-def reconcile_shards(out_dir: Path, index: ShardIndex, prefix: str = "shard") -> list[str]:
+def reconcile_shards(
+    out_dir: Path,
+    index: ShardIndex,
+    prefix: str = "shard",
+    previous: ShardIndex | None = None,
+) -> list[str]:
     """Remove managed shard archives that the index does not reference.
 
-    Cleanup is driven by the directory listing, never by the contents of
-    an earlier index, so legacy, unreadable or malicious indexes cannot
-    steer deletion. Only regular files directly inside ``out_dir`` whose
-    basename is ``<prefix>-NNNNN.tar`` and whose resolved parent is
-    ``out_dir`` are removed; everything else is left alone. Safe to call
-    on every run, which also repairs an interrupted publication.
+    The inventory of removable files is the directory listing filtered by
+    name: ``<prefix>-NNNNN.tar`` for the current prefix, plus the shards the
+    ``previous`` index recorded, so rebuilding under a different prefix
+    still retires the old archives. A name from ``previous`` is trusted only
+    after the same checks as any other: a plain ``<name>-NNNNN.tar``
+    basename, a regular (non-symlink) file whose resolved parent is
+    ``out_dir``. Everything else is left alone. Safe to call on every run,
+    which also repairs an interrupted publication.
+
+    This function deletes files, so the caller must have established that
+    ``index`` is complete (see :func:`verify_index_complete`); it never
+    deletes on the strength of an index it cannot rely on.
 
     Args:
         out_dir: Shard directory.
         index: The current (committed) index.
-        prefix: Managed shard file name prefix.
+        prefix: Managed shard file name prefix of the current build.
+        previous: The index this one replaces, when known.
 
     Returns:
         Names of the removed files, sorted.
@@ -223,11 +241,17 @@ def reconcile_shards(out_dir: Path, index: ShardIndex, prefix: str = "shard") ->
     if not out_dir.is_dir():
         return []
     keep = {info.name for info in index.shards}
+    retired = {info.name for info in previous.shards} if previous is not None else set()
     root = out_dir.resolve()
     removed: list[str] = []
     for path in sorted(out_dir.iterdir()):
         name = path.name
-        if name in keep or not _is_managed_name(name, prefix):
+        if name in keep:
+            continue
+        managed = _is_managed_name(name, prefix) or (
+            name in retired and _MANAGED_SHARD.fullmatch(name) is not None
+        )
+        if not managed:
             continue
         if path.is_symlink() or not path.is_file() or path.resolve().parent != root:
             continue
@@ -236,18 +260,77 @@ def reconcile_shards(out_dir: Path, index: ShardIndex, prefix: str = "shard") ->
     return removed
 
 
-def _publish_shards(tmp_dir: Path, out_dir: Path, index: ShardIndex, prefix: str) -> None:
+def verify_index_complete(index_path: Path, expected_keys: Collection[str]) -> None:
+    """Check that an index covers exactly the expected samples.
+
+    Compares the sample keys stored in the shard archives (member headers
+    only; no audio is decoded) with ``expected_keys``, and each shard's
+    actual sample count with its index entry. An index that lost a shard
+    entry, or that lists archives with missing, extra or duplicate samples,
+    is rejected so the caller rebuilds instead of trusting it.
+
+    Args:
+        index_path: Path to index.json; shards resolve relative to it.
+        expected_keys: Keys of every sample the index must contain.
+
+    Raises:
+        ShardError: If the shards do not hold exactly the expected samples.
+    """
+    index = read_index(index_path)
+    expected = set(expected_keys)
+    if index.num_samples != len(expected):
+        raise ShardError(f"index lists {index.num_samples} samples, expected {len(expected)}")
+    found: set[str] = set()
+    for info in index.shards:
+        try:
+            with tarfile.open(index_path.parent / info.name, "r") as tar:
+                keys = [member.name.partition(".")[0] for member in tar if member.isfile()]
+        except (OSError, tarfile.TarError) as exc:
+            raise ShardError(f"cannot list shard {info.name}: {exc}") from exc
+        unique = set(keys)
+        if len(unique) != info.num_samples:
+            raise ShardError(
+                f"shard {info.name} holds {len(unique)} samples, index says {info.num_samples}"
+            )
+        if unique & found:
+            raise ShardError(f"shard {info.name} repeats samples of another shard")
+        found |= unique
+    if found != expected:
+        raise ShardError(
+            f"shards hold {len(found - expected)} unexpected and lack {len(expected - found)} "
+            "expected samples"
+        )
+
+
+def _publish_shards(
+    tmp_dir: Path,
+    out_dir: Path,
+    index: ShardIndex,
+    prefix: str,
+    previous: ShardIndex | None,
+) -> None:
     """Move a freshly written shard set into place, then drop obsolete files.
 
     New shard files are moved first and ``index.json`` last, so the index
     is the commit point of the replacement; obsolete archives are then
     removed by :func:`reconcile_shards`, which later runs repeat if this
-    one is interrupted.
+    one is interrupted. The new index is complete by construction.
     """
     for info in index.shards:
         os.replace(tmp_dir / info.name, out_dir / info.name)
     os.replace(tmp_dir / "index.json", out_dir / "index.json")
-    reconcile_shards(out_dir, index, prefix)
+    reconcile_shards(out_dir, index, prefix, previous)
+
+
+def _read_previous_index(out_dir: Path) -> ShardIndex | None:
+    """Read the index being replaced; None when absent or unusable."""
+    path = out_dir / "index.json"
+    if not path.is_file():
+        return None
+    try:
+        return read_index(path)
+    except (ShardError, OSError, UnicodeDecodeError):
+        return None
 
 
 def write_shards(
@@ -271,8 +354,8 @@ def write_shards(
 
     The whole set is written to a temporary directory and then published
     into ``out_dir`` as a complete replacement: obsolete shard files from
-    the previous index are removed, while files the pipeline did not create
-    are left in place.
+    the previous index (whatever its prefix) and of the current prefix are
+    removed, while files the pipeline did not create are left in place.
 
     Args:
         samples: Samples to write, sorted by unique key.
@@ -365,7 +448,7 @@ def write_shards(
             json.dumps(index.to_dict(), ensure_ascii=False, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",
         )
-        _publish_shards(tmp_dir, out_dir, index, prefix)
+        _publish_shards(tmp_dir, out_dir, index, prefix, _read_previous_index(out_dir))
         return index
     finally:
         if tar is not None:

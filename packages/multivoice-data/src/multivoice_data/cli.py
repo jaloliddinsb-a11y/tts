@@ -44,9 +44,11 @@ from multivoice_data.quality import (
     normalize_text,
 )
 from multivoice_data.shard import (
+    ShardIndex,
     ShardSample,
     read_index,
     reconcile_shards,
+    verify_index_complete,
     verify_shards,
     write_shards,
 )
@@ -284,6 +286,14 @@ def _load_audio(path: Path) -> tuple[NDArray[np.float64], int]:
     return audio, int(sample_rate)
 
 
+# Version of the segmentation result schema and semantics. It is part of the
+# segment cache key and stored in every entry: bump it whenever segmentation
+# output changes meaning (recording-level noise floor, full-coverage
+# transcript check), so entries from earlier formats are recomputed.
+_SEGMENT_CACHE_SCHEMA = 2
+_SHARD_PREFIX = "shard"
+
+
 def _content_hash(*parts: bytes) -> str:
     """Hash content parts into one cache key component."""
     return hashlib.sha256(b"\0".join(parts)).hexdigest()
@@ -332,10 +342,17 @@ def _save_cache(cache: dict[str, object], path: Path) -> None:
 
 
 def _segment_cache_valid(work: Path, cached: object) -> bool:
-    """Check cached segment rows against their recorded output hashes."""
+    """Check a cached segmentation result.
+
+    An entry is usable only when it was written by the current
+    segmentation schema, every row carries the recording-level noise
+    floor, and each output file still matches its recorded hash.
+    """
     if not isinstance(cached, dict):
         return False
     entry = cast(dict[str, object], cached)
+    if entry.get("schema") != _SEGMENT_CACHE_SCHEMA:
+        return False
     rows = entry.get("rows")
     files = entry.get("files")
     if not isinstance(rows, list) or not isinstance(files, dict):
@@ -344,8 +361,12 @@ def _segment_cache_valid(work: Path, cached: object) -> bool:
     for row in rows:
         if not isinstance(row, dict):
             return False
-        audio_path = cast(dict[str, object], row).get("audio_path")
-        if not isinstance(audio_path, str):
+        row_fields = cast(dict[str, object], row)
+        audio_path = row_fields.get("audio_path")
+        noise_floor = row_fields.get("noise_floor_db")
+        if not isinstance(audio_path, str) or isinstance(noise_floor, bool):
+            return False
+        if not isinstance(noise_floor, int | float):
             return False
         expected = hashes.get(audio_path)
         if not isinstance(expected, str):
@@ -377,7 +398,7 @@ def _step_segment(config: PipelineConfig) -> None:
     for index, line in enumerate(transcripts, start=1):
         audio_path = config.recordings_dir / line.audio
         audio, sample_rate = _load_audio(audio_path)
-        key = "segment:" + _content_hash(
+        key = f"segment-v{_SEGMENT_CACHE_SCHEMA}:" + _content_hash(
             audio_path.read_bytes(),
             params,
             line.audio.encode("utf-8"),
@@ -437,7 +458,11 @@ def _step_segment(config: PipelineConfig) -> None:
                     noise_floor_db=noise_floor,
                 )
             )
-        cache[key] = {"rows": [u.to_dict() for u in new], "files": files}
+        cache[key] = {
+            "schema": _SEGMENT_CACHE_SCHEMA,
+            "rows": [u.to_dict() for u in new],
+            "files": files,
+        }
         entries.extend(new)
         print(f"segment: {line.audio} -> {len(new)} utterances ({index}/{len(transcripts)})")
     write_manifest(entries, work / "segments.jsonl")
@@ -561,7 +586,7 @@ def _step_shard(config: PipelineConfig) -> None:
             "shard_mb": config.shard_mb,
             "audio_format": config.audio_format,
             "language": config.language,
-            "prefix": "shard",
+            "prefix": _SHARD_PREFIX,
         },
         sort_keys=True,
     ).encode("utf-8")
@@ -572,14 +597,22 @@ def _step_shard(config: PipelineConfig) -> None:
     fingerprint = _content_hash(*parts)
     shards_dir = work / "shards"
     index_path = shards_dir / "index.json"
+    existing: ShardIndex | None = None
     if index_path.is_file():
         try:
             existing = read_index(index_path)
         except ShardError:
             existing = None
-        if existing is not None and existing.fingerprint == fingerprint:
-            verify_shards(index_path)
-            removed = reconcile_shards(shards_dir, existing)
+    if existing is not None and existing.fingerprint == fingerprint:
+        verify_shards(index_path)
+        try:
+            # Reconciliation deletes files, so it may only trust an index
+            # that provably lists every sample of the accepted manifest.
+            verify_index_complete(index_path, {u.id for u in ordered})
+        except ShardError as exc:
+            print(f"shard: index is incomplete ({exc}); rebuilding")
+        else:
+            removed = reconcile_shards(shards_dir, existing, _SHARD_PREFIX)
             if removed:
                 print(f"shard: removed {len(removed)} obsolete shard files")
             print("shard: up to date (cached)")
@@ -604,6 +637,7 @@ def _step_shard(config: PipelineConfig) -> None:
     index = write_shards(
         samples(),
         shards_dir,
+        prefix=_SHARD_PREFIX,
         max_shard_mb=config.shard_mb,
         audio_format=config.audio_format,
         manifest_sha256=manifest_hash,

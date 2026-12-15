@@ -29,11 +29,16 @@ content hash and step parameters match `work/cache.json`, and reuse a
 cached item only while its output files still match their recorded
 hashes (an overwritten file is rebuilt). The cache key covers every
 output-affecting input: audio content, file name, utterance identity,
-source, license, and all relevant config values. `shard` skips when
-`index.json` records the current fingerprint (manifest, per-sample audio
-content hashes, and shard settings) and all checksums verify; a rebuild
-writes a complete replacement set to a temporary directory, publishes it,
-and removes obsolete `shard-NNNNN.tar` files in the shard directory (never other files),
+source, license, and all relevant config values; segmentation entries
+also carry a schema version, so entries from an older release are
+recomputed. `shard` skips when `index.json` records the current
+fingerprint (manifest, per-sample audio content hashes, and shard
+settings), all checksums verify, and the archives hold exactly the
+accepted samples (an incomplete index triggers a rebuild and never
+deletes anything). A rebuild writes a complete replacement set to a
+temporary directory, publishes it, and removes obsolete managed
+`<prefix>-NNNNN.tar` files in the shard directory, including archives
+named by the previous index under another prefix (never other files),
 even on a cache hit and when the previous index is legacy or unreadable.
 `datasheet` regenerates deterministically.
 

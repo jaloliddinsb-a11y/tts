@@ -13,6 +13,7 @@ from multivoice_data.shard import (
     read_index,
     read_shard,
     reconcile_shards,
+    verify_index_complete,
     verify_shards,
     write_shards,
 )
@@ -271,3 +272,64 @@ class TestReconcile:
         assert reconcile_shards(out, index) == ["shard-00001.tar"]
         assert {p.name for p in out.glob("*.tar")} == {i.name for i in index.shards}
         assert reconcile_shards(out, index) == []
+
+
+class TestPrefixChangeAndCompleteness:
+    def test_prefix_change_retires_old_archives(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        old = write_shards(make_samples(burst, count=3), out, prefix="train", max_shard_count=1)
+        unmanaged = out / "notes-00001.tar"
+        unmanaged.write_bytes(b"mine")
+        new = write_shards(make_samples(burst, count=2), out, prefix="shard", max_shard_count=1)
+        assert all(info.name.startswith("train-") for info in old.shards)
+        assert {p.name for p in out.glob("*.tar")} == {i.name for i in new.shards} | {
+            "notes-00001.tar"
+        }
+        assert unmanaged.read_bytes() == b"mine"
+
+    def test_reconcile_uses_previous_inventory_safely(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        old = write_shards(make_samples(burst, count=2), out, prefix="train", max_shard_count=1)
+        new = write_shards(make_samples(burst, count=1), out, prefix="shard", max_shard_count=1)
+        (out / "train-00000.tar").write_bytes(b"left behind")
+        outside = tmp_path / "outside.tar"
+        outside.write_bytes(b"precious")
+        link = out / "train-00001.tar"
+        link.symlink_to(outside)
+        assert reconcile_shards(out, new, "shard", previous=old) == ["train-00000.tar"]
+        assert outside.read_bytes() == b"precious"
+        assert link.is_symlink()
+
+    def _keys(self, burst, count):
+        return {s.key for s in make_samples(burst, count=count)}
+
+    def test_complete_index_verifies(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        write_shards(make_samples(burst, count=3), out, max_shard_count=1)
+        verify_index_complete(out / "index.json", self._keys(burst, 3))
+
+    def test_dropped_shard_entry_is_rejected(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        write_shards(make_samples(burst, count=3), out, max_shard_count=1, fingerprint="fp")
+        data = json.loads((out / "index.json").read_text(encoding="utf-8"))
+        dropped = data["shards"].pop()
+        data["num_samples"] -= dropped["num_samples"]
+        data["total_bytes"] -= dropped["size_bytes"]
+        (out / "index.json").write_text(json.dumps(data), encoding="utf-8")
+        with pytest.raises(ShardError, match="expected"):
+            verify_index_complete(out / "index.json", self._keys(burst, 3))
+
+    def test_inconsistent_totals_are_rejected(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        write_shards(make_samples(burst, count=2), out, max_shard_count=1)
+        data = json.loads((out / "index.json").read_text(encoding="utf-8"))
+        data["shards"].pop()
+        (out / "index.json").write_text(json.dumps(data), encoding="utf-8")
+        with pytest.raises(ShardError, match="does not match"):
+            read_index(out / "index.json")
+
+    def test_wrong_samples_in_shard_are_rejected(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        write_shards(make_samples(burst, count=2), out, max_shard_count=1)
+        with pytest.raises(ShardError, match="unexpected"):
+            verify_index_complete(out / "index.json", {"utt-0000", "zzz"})

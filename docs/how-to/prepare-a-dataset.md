@@ -107,7 +107,11 @@ overwritten or corrupted file is rebuilt automatically. Sharding is
 skipped when the shard index fingerprint (manifest, audio content hashes,
 and shard settings) is unchanged and all checksums verify; a rebuild
 publishes a complete replacement shard set and removes obsolete shards it
-created earlier. Deleting `work/cache.json` alone re-runs `segment` and
+created earlier, including archives written under a different shard
+prefix. Segmentation cache entries carry a schema version, so entries
+written by an older release are recomputed instead of reused, and a
+cached shard set is trusted (and cleaned up) only if its index lists
+exactly the accepted samples; otherwise the shards are rebuilt. Deleting `work/cache.json` alone re-runs `segment` and
 `filter` but leaves up-to-date shards in place; to force a full rebuild,
 delete the `work/` directory. Errors exit with code 1 and a message on
 stderr.
