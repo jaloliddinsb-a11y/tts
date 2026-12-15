@@ -50,8 +50,8 @@ resolve against the config file):
 recordings_dir = "recordings"
 transcripts = "transcripts.tsv"
 language = "tg"
-source = "pilot-voice"
-license = "CC0"
+source = "example-source"            # fictional; replace with your source name
+license = "REPLACE-WITH-VERIFIED-LICENSE"
 
 [output]
 work_dir = "work"
@@ -71,15 +71,17 @@ min_duration_s = 1.0
 [segment]
 min_duration_s = 1.0
 max_duration_s = 15.0
+noise_context_s = 0.3
 
 [split]
 train = 0.9
 dev = 0.05
 ```
 
-Set `source` and `license` to the values verified in
-[data sources](../data/sources.md); they travel with every utterance
-into the shards and the datasheet.
+`example-source` and `REPLACE-WITH-VERIFIED-LICENSE` are placeholders, not
+a real corpus or license. Set `source` and `license` to the values
+verified in [data sources](../data/sources.md) before processing; they
+travel with every utterance into the shards and the datasheet.
 
 ## Run the pipeline
 
@@ -99,9 +101,16 @@ uv run multivoice-data datasheet --config pipeline.toml
 ```
 
 Re-runs are idempotent: audio steps skip items whose content hash and
-parameters are already in `work/cache.json`, and sharding is skipped
-when the shard index matches the manifest hash. Delete `work/cache.json`
-to force reprocessing. Errors exit with code 1 and a message on stderr.
+parameters are already in `work/cache.json`, and a cached item is reused
+only while its output files still match their recorded hashes, so an
+overwritten or corrupted file is rebuilt automatically. Sharding is
+skipped when the shard index fingerprint (manifest, audio content hashes,
+and shard settings) is unchanged and all checksums verify; a rebuild
+publishes a complete replacement shard set and removes obsolete shards it
+created earlier. Deleting `work/cache.json` alone re-runs `segment` and
+`filter` but leaves up-to-date shards in place; to force a full rebuild,
+delete the `work/` directory. Errors exit with code 1 and a message on
+stderr.
 
 ## Read the outputs
 

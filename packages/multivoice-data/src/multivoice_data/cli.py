@@ -1,10 +1,14 @@
 """CLI: multivoice-data segment|filter|shard|datasheet|run --config FILE.
 
 The pipeline is configured with a TOML file (stdlib tomllib). Steps are
-idempotent: audio-processing results are cached in work/cache.json
-keyed by the sha256 of the input content plus the step parameters, and
-sharding is skipped when the shard index already matches the manifest
-hash. Progress goes to stdout; errors go to stderr with exit code 1.
+idempotent: audio-processing results are cached in work/cache.json keyed
+by the sha256 of every output-affecting input (audio content, file name,
+provenance, utterance identity, and all relevant config values), and a
+cached result is reused only while its output files still match their
+recorded hashes. Sharding is skipped when the shard index fingerprint
+(manifest, audio content hashes, and shard settings) is unchanged and all
+checksums verify; a rebuild publishes a complete replacement shard set.
+Progress goes to stdout; errors go to stderr with exit code 1.
 """
 
 import argparse
@@ -12,7 +16,7 @@ import hashlib
 import json
 import sys
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import cast
@@ -23,7 +27,7 @@ from numpy.typing import NDArray
 
 from multivoice_audio import normalize_loudness, resample
 from multivoice_data.datasheet import generate_datasheet
-from multivoice_data.errors import ConfigError, DataError
+from multivoice_data.errors import ConfigError, DataError, ShardError
 from multivoice_data.manifest import (
     Rejection,
     Utterance,
@@ -35,7 +39,7 @@ from multivoice_data.manifest import (
 )
 from multivoice_data.quality import QualityPolicy, evaluate, normalize_text
 from multivoice_data.shard import ShardSample, read_index, verify_shards, write_shards
-from multivoice_data.vad import VadConfig, segment
+from multivoice_data.vad import EnergyVad, Interval, VadConfig, segment
 from multivoice_text import available_languages, phonemize
 
 
@@ -56,6 +60,7 @@ class PipelineConfig:
         audio_format: Shard audio format, "flac" or "wav".
         segment_min_s: Minimum segmented utterance length.
         segment_max_s: Maximum segmented utterance length.
+        segment_noise_context_s: Silence kept around each segment for SNR.
         split_train: Train fraction of the speaker-hash split.
         split_dev: Dev fraction; test gets the remainder.
         vad: Detector parameters.
@@ -74,6 +79,7 @@ class PipelineConfig:
     audio_format: str = "flac"
     segment_min_s: float = 1.0
     segment_max_s: float = 15.0
+    segment_noise_context_s: float = 0.3
     split_train: float = 0.9
     split_dev: float = 0.05
     vad: VadConfig = field(default_factory=VadConfig)
@@ -191,7 +197,7 @@ def load_config(path: Path) -> PipelineConfig:
     _check_keys(
         out, {"work_dir", "sample_rate", "target_lufs", "shard_mb", "audio_format"}, "output"
     )
-    _check_keys(seg, {"min_duration_s", "max_duration_s"}, "segment")
+    _check_keys(seg, {"min_duration_s", "max_duration_s", "noise_context_s"}, "segment")
     _check_keys(spl, {"train", "dev"}, "split")
     base = path.parent
     audio_format = _str(out, "audio_format", "output", "flac")
@@ -206,6 +212,9 @@ def load_config(path: Path) -> PipelineConfig:
     shard_mb = _num(out, "shard_mb", "output", 256.0)
     if shard_mb <= 0:
         raise ConfigError("output.shard_mb must be positive")
+    noise_context_s = _num(seg, "noise_context_s", "segment", 0.3)
+    if noise_context_s < 0:
+        raise ConfigError("segment.noise_context_s must be >= 0")
     return PipelineConfig(
         recordings_dir=base / _str(inp, "recordings_dir", "input"),
         transcripts=base / _str(inp, "transcripts", "input"),
@@ -219,6 +228,7 @@ def load_config(path: Path) -> PipelineConfig:
         audio_format=audio_format,
         segment_min_s=_num(seg, "min_duration_s", "segment", 1.0),
         segment_max_s=_num(seg, "max_duration_s", "segment", 15.0),
+        segment_noise_context_s=noise_context_s,
         split_train=_num(spl, "train", "split", 0.9),
         split_dev=_num(spl, "dev", "split", 0.05),
         vad=_vad_from_table(_table(raw.get("vad", {}), "vad")),
@@ -268,6 +278,27 @@ def _content_hash(*parts: bytes) -> str:
     return hashlib.sha256(b"\0".join(parts)).hexdigest()
 
 
+def _file_sha256(path: Path) -> str:
+    """Stream a file's sha256 checksum."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+class _FixedIntervals:
+    """Detector returning precomputed intervals, so VAD runs once per recording."""
+
+    def __init__(self, intervals: list[Interval]) -> None:
+        """Store the intervals to return."""
+        self._intervals = intervals
+
+    def speech_intervals(self, audio: NDArray[np.float64], sample_rate: int) -> list[Interval]:
+        """Return the stored intervals regardless of the audio."""
+        return self._intervals
+
+
 def _load_cache(path: Path) -> dict[str, object]:
     """Load the step cache, or an empty one."""
     if not path.is_file():
@@ -289,15 +320,27 @@ def _save_cache(cache: dict[str, object], path: Path) -> None:
     )
 
 
-def _segment_files_exist(work: Path, rows: object) -> bool:
-    """Check that every audio file referenced by cached rows exists."""
-    if not isinstance(rows, list):
+def _segment_cache_valid(work: Path, cached: object) -> bool:
+    """Check cached segment rows against their recorded output hashes."""
+    if not isinstance(cached, dict):
         return False
+    entry = cast(dict[str, object], cached)
+    rows = entry.get("rows")
+    files = entry.get("files")
+    if not isinstance(rows, list) or not isinstance(files, dict):
+        return False
+    hashes = cast(dict[str, object], files)
     for row in rows:
         if not isinstance(row, dict):
             return False
         audio_path = cast(dict[str, object], row).get("audio_path")
-        if not isinstance(audio_path, str) or not (work / audio_path).is_file():
+        if not isinstance(audio_path, str):
+            return False
+        expected = hashes.get(audio_path)
+        if not isinstance(expected, str):
+            return False
+        path = work / audio_path
+        if not path.is_file() or _file_sha256(path) != expected:
             return False
     return True
 
@@ -310,7 +353,15 @@ def _step_segment(config: PipelineConfig) -> None:
     transcripts = _read_transcripts(config.transcripts)
     segments_dir = work / "segments"
     segments_dir.mkdir(parents=True, exist_ok=True)
-    params = json.dumps(asdict(config.vad), sort_keys=True).encode("utf-8")
+    params = json.dumps(
+        {
+            "vad": asdict(config.vad),
+            "min_duration_s": config.segment_min_s,
+            "max_duration_s": config.segment_max_s,
+            "noise_context_s": config.segment_noise_context_s,
+        },
+        sort_keys=True,
+    ).encode("utf-8")
     entries: list[Utterance] = []
     for index, line in enumerate(transcripts, start=1):
         audio_path = config.recordings_dir / line.audio
@@ -318,33 +369,44 @@ def _step_segment(config: PipelineConfig) -> None:
         key = "segment:" + _content_hash(
             audio_path.read_bytes(),
             params,
+            line.audio.encode("utf-8"),
             line.speaker_id.encode("utf-8"),
             line.text.encode("utf-8"),
             config.language.encode("utf-8"),
+            config.source.encode("utf-8"),
+            config.license.encode("utf-8"),
         )
         cached = cache.get(key)
-        if cached is not None and _segment_files_exist(work, cached):
-            rows = cast(list[dict[str, object]], cached)
-            entries.extend(Utterance.from_dict(row) for row in rows)
+        if cached is not None and _segment_cache_valid(work, cached):
+            rows = cast(dict[str, object], cached)["rows"]
+            entries.extend(Utterance.from_dict(row) for row in cast(list[dict[str, object]], rows))
             print(f"segment: {line.audio} (cached)")
             continue
+        intervals = EnergyVad(config.vad).speech_intervals(audio, sample_rate)
         pieces = segment(
             audio,
             sample_rate,
-            config=config.vad,
+            vad=_FixedIntervals(intervals),
             min_duration_s=config.segment_min_s,
             max_duration_s=config.segment_max_s,
+            noise_context_s=config.segment_noise_context_s,
+        )
+        complete = len(pieces) == 1 and all(
+            pieces[0].start_s <= iv.start_s and pieces[0].end_s >= iv.end_s for iv in intervals
         )
         stem = Path(line.audio).stem
         new: list[Utterance] = []
+        files: dict[str, str] = {}
         for i, piece in enumerate(pieces):
             ident = f"{stem}-{i:04d}"
+            rel = f"segments/{ident}.wav"
             sf.write(segments_dir / f"{ident}.wav", piece.audio, sample_rate, subtype="PCM_16")
+            files[rel] = _file_sha256(work / rel)
             new.append(
                 Utterance(
                     id=ident,
-                    audio_path=f"segments/{ident}.wav",
-                    text=line.text if len(pieces) == 1 else "",
+                    audio_path=rel,
+                    text=line.text if complete else "",
                     normalized_text="",
                     speaker_id=line.speaker_id,
                     language=config.language,
@@ -354,7 +416,7 @@ def _step_segment(config: PipelineConfig) -> None:
                     license=config.license,
                 )
             )
-        cache[key] = [u.to_dict() for u in new]
+        cache[key] = {"rows": [u.to_dict() for u in new], "files": files}
         entries.extend(new)
         print(f"segment: {line.audio} -> {len(new)} utterances ({index}/{len(transcripts)})")
     write_manifest(entries, work / "segments.jsonl")
@@ -362,15 +424,23 @@ def _step_segment(config: PipelineConfig) -> None:
     print(f"segment: {len(entries)} utterances total")
 
 
-def _filter_cache_valid(work: Path, cached: dict[str, object]) -> bool:
-    """Check that a cached filter result still has its audio on disk."""
-    accepted = cached.get("accepted")
-    if accepted is None:
-        return True
-    if not isinstance(accepted, dict):
+def _filter_cache_valid(work: Path, cached: object) -> bool:
+    """Check a cached filter result against its recorded output hash."""
+    if not isinstance(cached, dict):
         return False
-    audio_path = cast(dict[str, object], accepted).get("audio_path")
-    return isinstance(audio_path, str) and (work / audio_path).is_file()
+    entry = cast(dict[str, object], cached)
+    output = entry.get("output")
+    if output is None:
+        return entry.get("rejected") is not None
+    if not isinstance(output, dict):
+        return False
+    out = cast(dict[str, object], output)
+    path = out.get("path")
+    expected = out.get("sha256")
+    if not isinstance(path, str) or not isinstance(expected, str):
+        return False
+    resolved = work / path
+    return resolved.is_file() and _file_sha256(resolved) == expected
 
 
 def _step_filter(config: PipelineConfig) -> None:
@@ -399,11 +469,14 @@ def _step_filter(config: PipelineConfig) -> None:
         key = "filter:" + _content_hash(
             audio_path.read_bytes(),
             params,
+            utterance.id.encode("utf-8"),
             utterance.text.encode("utf-8"),
             utterance.speaker_id.encode("utf-8"),
+            config.source.encode("utf-8"),
+            config.license.encode("utf-8"),
         )
         cached = cache.get(key)
-        if isinstance(cached, dict) and _filter_cache_valid(work, cached):
+        if cached is not None and _filter_cache_valid(work, cached):
             row = cast(dict[str, object], cached)
             if row.get("accepted") is not None:
                 accepted.append(Utterance.from_dict(cast(dict[str, object], row["accepted"])))
@@ -416,9 +489,10 @@ def _step_filter(config: PipelineConfig) -> None:
         result = evaluate(
             audio, config.sample_rate, utterance.text, config.quality, config.language
         )
-        entry: dict[str, object] = {"accepted": None, "rejected": None}
+        entry: dict[str, object] = {"accepted": None, "rejected": None, "output": None}
         if result.accepted:
             prepared = normalize_loudness(audio, target_lufs=config.target_lufs)
+            rel = f"normalized/{utterance.id}.wav"
             sf.write(
                 normalized_dir / f"{utterance.id}.wav",
                 prepared,
@@ -427,7 +501,7 @@ def _step_filter(config: PipelineConfig) -> None:
             )
             updated = replace(
                 utterance,
-                audio_path=f"normalized/{utterance.id}.wav",
+                audio_path=rel,
                 normalized_text=normalize_text(utterance.text, config.language),
                 duration_s=prepared.size / config.sample_rate,
                 sample_rate=config.sample_rate,
@@ -436,6 +510,7 @@ def _step_filter(config: PipelineConfig) -> None:
             )
             accepted.append(updated)
             entry["accepted"] = updated.to_dict()
+            entry["output"] = {"path": rel, "sha256": _file_sha256(work / rel)}
             print(f"filter: {utterance.id} accepted ({index}/{len(utterances)})")
         else:
             rejection = Rejection(
@@ -457,37 +532,58 @@ def _step_shard(config: PipelineConfig) -> None:
     work = config.work_dir
     manifest_path = work / "accepted.jsonl"
     utterances = read_manifest(manifest_path)
-    manifest_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    manifest_bytes = manifest_path.read_bytes()
+    manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+    ordered = sorted(utterances, key=lambda u: u.id)
+    settings = json.dumps(
+        {
+            "shard_mb": config.shard_mb,
+            "audio_format": config.audio_format,
+            "language": config.language,
+            "prefix": "shard",
+        },
+        sort_keys=True,
+    ).encode("utf-8")
+    parts = [manifest_bytes, settings]
+    for utterance in ordered:
+        parts.append(utterance.id.encode("utf-8"))
+        parts.append(_file_sha256(work / utterance.audio_path).encode("utf-8"))
+    fingerprint = _content_hash(*parts)
     shards_dir = work / "shards"
     index_path = shards_dir / "index.json"
     if index_path.is_file():
-        index = read_index(index_path)
-        if index.manifest_sha256 == manifest_hash:
+        try:
+            existing = read_index(index_path)
+        except ShardError:
+            existing = None
+        if existing is not None and existing.fingerprint == fingerprint:
             verify_shards(index_path)
             print("shard: up to date (cached)")
             return
-    samples: list[ShardSample] = []
-    for utterance in utterances:
-        audio, sample_rate = _load_audio(work / utterance.audio_path)
-        phonemes: str | None = None
-        if utterance.normalized_text and config.language in available_languages():
-            words = phonemize(utterance.normalized_text, config.language)
-            phonemes = " ".join(phoneme for word in words for phoneme in word)
-        samples.append(
-            ShardSample(
+
+    def samples() -> Iterator[ShardSample]:
+        """Load and yield one sample at a time, in sorted key order."""
+        for utterance in ordered:
+            audio, sample_rate = _load_audio(work / utterance.audio_path)
+            phonemes: str | None = None
+            if utterance.normalized_text and config.language in available_languages():
+                words = phonemize(utterance.normalized_text, config.language)
+                phonemes = " ".join(phoneme for word in words for phoneme in word)
+            yield ShardSample(
                 key=utterance.id,
                 audio=audio,
                 sample_rate=sample_rate,
                 metadata=utterance.to_dict(),
                 phonemes=phonemes,
             )
-        )
+
     index = write_shards(
-        samples,
+        samples(),
         shards_dir,
         max_shard_mb=config.shard_mb,
         audio_format=config.audio_format,
         manifest_sha256=manifest_hash,
+        fingerprint=fingerprint,
     )
     print(f"shard: {len(index.shards)} shards, {index.num_samples} samples")
 

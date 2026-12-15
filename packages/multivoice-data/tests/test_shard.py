@@ -1,8 +1,11 @@
 import hashlib
+import io
 import json
+import tarfile
 
 import numpy as np
 import pytest
+import soundfile as sf
 
 from multivoice_data.errors import DataError, ShardError
 from multivoice_data.shard import (
@@ -82,12 +85,36 @@ class TestWriteRead:
     def test_deterministic_bytes(self, burst, tmp_path):
         samples = make_samples(burst)
         first = write_shards(samples, tmp_path / "a", max_shard_count=2)
-        second = write_shards(list(reversed(samples)), tmp_path / "b", max_shard_count=2)
+        second = write_shards(
+            sorted(samples, key=lambda s: s.key), tmp_path / "b", max_shard_count=2
+        )
         assert first == second
         for info_a, info_b in zip(first.shards, second.shards, strict=True):
             bytes_a = (tmp_path / "a" / info_a.name).read_bytes()
             bytes_b = (tmp_path / "b" / info_b.name).read_bytes()
             assert bytes_a == bytes_b
+
+    def test_unsorted_samples_raise(self, burst, tmp_path):
+        samples = list(reversed(make_samples(burst)))
+        with pytest.raises(ShardError):
+            write_shards(samples, tmp_path / "shards")
+
+    def test_rebuild_removes_obsolete_managed_shards(self, burst, tmp_path):
+        out = tmp_path / "shards"
+        first = write_shards(make_samples(burst, count=3), out, max_shard_count=2)
+        assert len(first.shards) == 2
+        unmanaged = out / "notes.txt"
+        unmanaged.write_text("keep me", encoding="utf-8")
+        second = write_shards(make_samples(burst, count=1), out, max_shard_count=2)
+        assert len(second.shards) == 1
+        assert not (out / first.shards[1].name).exists()
+        assert (out / second.shards[0].name).is_file()
+        assert unmanaged.read_text(encoding="utf-8") == "keep me"
+        verify_shards(out / "index.json")
+
+    def test_fingerprint_recorded(self, burst, tmp_path):
+        write_shards(make_samples(burst), tmp_path / "shards", fingerprint="fp123")
+        assert read_index(tmp_path / "shards" / "index.json").fingerprint == "fp123"
 
     def test_size_cap_rotates_shards(self, burst, tmp_path):
         index = write_shards(make_samples(burst), tmp_path / "shards", max_shard_mb=0.005)
@@ -137,3 +164,50 @@ class TestValidation:
         assert index.num_samples == 0
         assert index.shards == ()
         verify_shards(tmp_path / "shards" / "index.json")
+
+
+def _flac_bytes():
+    buf = io.BytesIO()
+    sf.write(buf, np.zeros(100, dtype=np.float64), SR, format="FLAC", subtype="PCM_16")
+    return buf.getvalue()
+
+
+def _write_tar(path, members):
+    with tarfile.open(path, "w") as tar:
+        for name, data in members:
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+
+class TestReaderRobustness:
+    def test_duplicate_member_rejected(self, tmp_path):
+        path = tmp_path / "dup.tar"
+        flac = _flac_bytes()
+        _write_tar(path, [("a.flac", flac), ("a.json", b"{}"), ("a.flac", flac)])
+        with pytest.raises(ShardError, match="duplicate"):
+            list(read_shard(path))
+
+    def test_ambiguous_audio_rejected(self, tmp_path):
+        path = tmp_path / "amb.tar"
+        _write_tar(path, [("a.flac", _flac_bytes()), ("a.wav", b""), ("a.json", b"{}")])
+        with pytest.raises(ShardError, match="both flac and wav"):
+            list(read_shard(path))
+
+    def test_corrupt_audio_wrapped(self, tmp_path):
+        path = tmp_path / "bad.tar"
+        _write_tar(path, [("a.flac", b"not flac"), ("a.json", b"{}")])
+        with pytest.raises(ShardError, match="cannot decode audio"):
+            list(read_shard(path))
+
+    def test_invalid_metadata_wrapped(self, tmp_path):
+        path = tmp_path / "badmeta.tar"
+        _write_tar(path, [("a.flac", _flac_bytes()), ("a.json", b"{bad")])
+        with pytest.raises(ShardError, match="invalid metadata"):
+            list(read_shard(path))
+
+    def test_non_object_metadata_rejected(self, tmp_path):
+        path = tmp_path / "arr.tar"
+        _write_tar(path, [("a.flac", _flac_bytes()), ("a.json", b"[]")])
+        with pytest.raises(ShardError, match="JSON object"):
+            list(read_shard(path))

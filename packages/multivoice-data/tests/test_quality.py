@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from multivoice_audio import approximate_loudness_lufs
+from multivoice_audio.limiter import true_peak
 from multivoice_data.errors import DataError
 from multivoice_data.quality import (
     QualityPolicy,
@@ -104,6 +105,14 @@ class TestPrepareAudio:
         prepared = prepare_audio(quiet, SR, target_sr=24000, target_lufs=-16.0)
         assert prepared.size == 24000
         assert approximate_loudness_lufs(prepared) == pytest.approx(-16.0, abs=0.5)
+
+    def test_true_peak_limited_after_gain(self):
+        audio = np.zeros(SR, dtype=np.float64)
+        audio[::100] = 0.5
+        prepared = prepare_audio(audio, SR, target_sr=24000, target_lufs=-16.0)
+        ceiling = 10.0 ** (-1.0 / 20.0)
+        assert true_peak(prepared) <= ceiling + 1e-6
+        assert true_peak(prepared) == pytest.approx(ceiling, abs=0.05)
 
     def test_silence_passes_through(self):
         silence = np.zeros(1000)

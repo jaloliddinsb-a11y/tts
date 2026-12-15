@@ -94,6 +94,28 @@ class TestCtcForcedAligner:
             assert span.end_s - span.start_s == pytest.approx(1.0 / 3.0)
             assert span.confidence == pytest.approx(0.9, abs=1e-9)
 
+    def test_blank_separated_repeats_kept(self, fake_torch, monkeypatch):
+        functional = sys.modules["torchaudio.functional"]
+
+        def align_blank(log_probs, targets, blank=0):
+            return FakeTensor([[1, 0, 1]]), FakeTensor([[math.log(0.9)] * 3])
+
+        monkeypatch.setattr(functional, "forced_align", align_blank)
+        spans = make_aligner().align(np.ones(SR), SR, ["a", "a"])
+        assert [s.label for s in spans] == ["a", "a"]
+        assert len(spans) == 2
+        assert spans[0].end_s <= spans[1].start_s
+
+    def test_mismatched_sequence_raises(self, fake_torch, monkeypatch):
+        functional = sys.modules["torchaudio.functional"]
+
+        def align_wrong(log_probs, targets, blank=0):
+            return FakeTensor([[1, 1]]), FakeTensor([[math.log(0.9)] * 2])
+
+        monkeypatch.setattr(functional, "forced_align", align_wrong)
+        with pytest.raises(DataError, match="does not match"):
+            make_aligner().align(np.ones(SR), SR, ["a", "a"])
+
     def test_unknown_token(self, fake_torch):
         with pytest.raises(DataError, match="vocabulary"):
             make_aligner().align(np.ones(SR), SR, ["a", "z"])

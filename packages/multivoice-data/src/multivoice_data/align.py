@@ -183,7 +183,12 @@ class CtcForcedAligner:
         duration_s: float,
         tokens: Sequence[str],
     ) -> list[Span]:
-        """Group aligned frames into per-token spans."""
+        """Group aligned frames into per-token spans.
+
+        Each contiguous non-blank run is one token; a blank between two
+        runs of the same id keeps them as separate repeated tokens. The
+        resulting label sequence must equal the target token sequence.
+        """
         frame_s = duration_s / len(frame_labels)
         id_to_token = {self._token_to_id[t]: t for t in tokens}
         runs: list[tuple[int, int, int, float, int]] = []
@@ -207,15 +212,8 @@ class CtcForcedAligner:
                 count += 1
         if current is not None:
             runs.append((current, start, len(frame_labels), score_sum, count))
-        merged: list[tuple[int, int, int, float, int]] = []
-        for run in runs:
-            if merged and merged[-1][0] == run[0]:
-                prev = merged[-1]
-                merged[-1] = (prev[0], prev[1], run[2], prev[3] + run[3], prev[4] + run[4])
-            else:
-                merged.append(run)
         spans: list[Span] = []
-        for label, a, b, total, n in merged:
+        for label, a, b, total, n in runs:
             token = id_to_token.get(label)
             if token is None:
                 raise DataError(f"aligned id {label} is not among the requested tokens")
@@ -227,4 +225,6 @@ class CtcForcedAligner:
                     confidence=math.exp(total / n),
                 )
             )
+        if [span.label for span in spans] != list(tokens):
+            raise DataError("aligned token sequence does not match the target transcript")
         return spans

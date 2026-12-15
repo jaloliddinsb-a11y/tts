@@ -83,6 +83,27 @@ def generate_datasheet(
     mean_chars = total_chars / len(utterances) if utterances else 0.0
     vocabulary = {word.lower() for text in texts for word in text.split()}
 
+    speaker_splits: dict[str, set[str]] = {}
+    for utterance in utterances:
+        if utterance.split is not None:
+            speaker_splits.setdefault(utterance.speaker_id, set()).add(utterance.split)
+    overlapping = {s: sorted(v) for s, v in sorted(speaker_splits.items()) if len(v) > 1}
+    if overlapping:
+        uses_lines = [
+            "**Warning: speaker overlap across splits.** The splits are NOT",
+            "speaker-disjoint; these speakers appear in more than one split:",
+            "",
+            "| Speaker | Splits |",
+            "|---|---|",
+        ]
+        for speaker, spk_splits in overlapping.items():
+            uses_lines.append(f"| {speaker} | {', '.join(spk_splits)} |")
+    else:
+        uses_lines = [
+            "Splits are assigned by hashing the speaker ID, so they are deterministic",
+            "and speaker-disjoint: no speaker appears in more than one split.",
+        ]
+
     lines: list[str] = [
         "---",
         f'title: "Datasheet: {dataset_name}"',
@@ -175,8 +196,7 @@ def generate_datasheet(
         "",
         "## Uses",
         "",
-        "Splits are assigned by hashing the speaker ID, so they are deterministic",
-        "and speaker-disjoint: no speaker appears in more than one split.",
+        *uses_lines,
         "",
         f"{_MAINTAINER} tasks the dataset is used for, composition limits on future",
         "> uses, uses prohibited by license or consent, and how evaluation data is",

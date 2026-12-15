@@ -114,34 +114,43 @@ def _intervals_from_flags(
     enter: NDArray[np.bool_],
     stay: NDArray[np.bool_],
     hop_s: float,
+    frame_s: float,
     total_s: float,
     min_speech_s: float,
     min_silence_frames: int,
     padding_s: float,
 ) -> list[Interval]:
-    """Run the hysteresis state machine over per-frame onset/sustain flags."""
-    raw: list[tuple[int, int]] = []
+    """Run the hysteresis state machine over per-frame onset/sustain flags.
+
+    The end of an interval is the real extent of the last sustained speech
+    frame (its hop offset plus the full analysis window), not the frame
+    count times the hop; trailing silence that never reached the minimum
+    silence run is not counted as speech. Minimum duration is applied to
+    that real extent, before padding.
+    """
+    raw: list[tuple[float, float]] = []
     active = False
     start = 0
+    last = 0
     silence_run = 0
     for i in range(enter.size):
         if not active and enter[i]:
             active = True
             start = i
+            last = i
             silence_run = 0
         elif active and stay[i]:
+            last = i
             silence_run = 0
         elif active:
             silence_run += 1
             if silence_run >= min_silence_frames:
-                raw.append((start, i - silence_run + 1))
+                raw.append((start * hop_s, min(total_s, last * hop_s + frame_s)))
                 active = False
     if active:
-        raw.append((start, enter.size))
+        raw.append((start * hop_s, min(total_s, last * hop_s + frame_s)))
     padded: list[Interval] = []
-    for a, b in raw:
-        start_s = a * hop_s
-        end_s = b * hop_s
+    for start_s, end_s in raw:
         if end_s - start_s < min_speech_s:
             continue
         interval = Interval(max(0.0, start_s - padding_s), min(total_s, end_s + padding_s))
@@ -196,6 +205,7 @@ class EnergyVad:
             enter,
             stay,
             hop_s=hop / sample_rate,
+            frame_s=frame / sample_rate,
             total_s=audio.size / sample_rate,
             min_speech_s=cfg.min_speech_ms / 1000.0,
             min_silence_frames=max(1, round(cfg.min_silence_ms / cfg.hop_ms)),
@@ -295,6 +305,7 @@ class SileroVad:
             enter,
             stay,
             hop_s=chunk / 16000.0,
+            frame_s=chunk / 16000.0,
             total_s=audio.size / sample_rate,
             min_speech_s=cfg.min_speech_ms / 1000.0,
             min_silence_frames=max(1, round(cfg.min_silence_ms / 32.0)),
@@ -324,6 +335,7 @@ def segment(
     config: VadConfig | None = None,
     min_duration_s: float = 1.0,
     max_duration_s: float = 15.0,
+    noise_context_s: float = 0.3,
 ) -> list[Segment]:
     """Split a long recording into utterances at silences.
 
@@ -333,6 +345,13 @@ def segment(
     of at most the maximum; chunks below ``min_duration_s`` are dropped,
     as are merged spans below the minimum.
 
+    Each surviving span is then extended into the surrounding silence by
+    up to ``noise_context_s`` on each side, so a segment keeps enough
+    noise context for the frame-percentile SNR estimate to read the noise
+    floor instead of speech. Extension is clamped to the recording, to
+    the midpoint of the gap to a neighbouring span (so segments never
+    overlap), and to ``max_duration_s``.
+
     Args:
         audio: Mono float samples of the recording.
         sample_rate: Sample rate in Hz.
@@ -340,6 +359,8 @@ def segment(
         config: Detector configuration when ``vad`` is omitted.
         min_duration_s: Minimum utterance length (default 1 s).
         max_duration_s: Maximum utterance length (default 15 s).
+        noise_context_s: Silence kept around each span for SNR estimation
+            (default 0.3 s); 0 disables the extension.
 
     Returns:
         Segments in recording order.
@@ -349,6 +370,8 @@ def segment(
     """
     if min_duration_s <= 0 or max_duration_s < min_duration_s:
         raise DataError("segment: require 0 < min_duration_s <= max_duration_s")
+    if noise_context_s < 0:
+        raise DataError("segment: noise_context_s must be >= 0")
     detector = vad if vad is not None else EnergyVad(config)
     intervals = detector.speech_intervals(audio, sample_rate)
     merged: list[Interval] = []
@@ -368,11 +391,22 @@ def segment(
                 spans.append(
                     Interval(interval.start_s + i * step, interval.start_s + (i + 1) * step)
                 )
+    spans = [span for span in spans if span.duration_s >= min_duration_s]
+    total_s = audio.size / sample_rate
     segments: list[Segment] = []
-    for span in spans:
-        if span.duration_s < min_duration_s:
-            continue
-        a = round(span.start_s * sample_rate)
-        b = round(span.end_s * sample_rate)
-        segments.append(Segment(span.start_s, span.end_s, audio[a:b].copy()))
+    for i, span in enumerate(spans):
+        lo = 0.0 if i == 0 else (spans[i - 1].end_s + span.start_s) / 2.0
+        hi = total_s if i == len(spans) - 1 else (span.end_s + spans[i + 1].start_s) / 2.0
+        left = min(noise_context_s, span.start_s - lo)
+        right = min(noise_context_s, hi - span.end_s)
+        budget = max_duration_s - span.duration_s
+        if left + right > budget:
+            scale = budget / (left + right)
+            left *= scale
+            right *= scale
+        start_s = span.start_s - left
+        end_s = span.end_s + right
+        a = round(start_s * sample_rate)
+        b = round(end_s * sample_rate)
+        segments.append(Segment(start_s, end_s, audio[a:b].copy()))
     return segments

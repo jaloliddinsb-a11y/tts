@@ -25,9 +25,16 @@ errors go to stderr with exit code 1 (argument errors exit 2).
 | `run` | recordings + transcripts TSV | all of the above, in order |
 
 Re-runs are idempotent: `segment` and `filter` skip items whose input
-content hash and step parameters match `work/cache.json`; `shard`
-skips when `index.json` records the current manifest hash and all
-checksums verify; `datasheet` regenerates deterministically.
+content hash and step parameters match `work/cache.json`, and reuse a
+cached item only while its output files still match their recorded
+hashes (an overwritten file is rebuilt). The cache key covers every
+output-affecting input: audio content, file name, utterance identity,
+source, license, and all relevant config values. `shard` skips when
+`index.json` records the current fingerprint (manifest, per-sample audio
+content hashes, and shard settings) and all checksums verify; a rebuild
+writes a complete replacement set to a temporary directory, publishes it,
+and removes obsolete shards it created earlier (never unmanaged files).
+`datasheet` regenerates deterministically.
 
 ## Transcripts format
 
@@ -85,6 +92,7 @@ the datasheet.
 |---|---|---|---|
 | `min_duration_s` | float | 1.0 | shorter segments are dropped |
 | `max_duration_s` | float | 15.0 | longer spans are hard-split into equal chunks |
+| `noise_context_s` | float | 0.3 | silence kept around each segment so the SNR estimate reads the noise floor; 0 disables |
 
 ### [quality]
 
@@ -145,8 +153,12 @@ from the text frontend, when the language has a pack). Keys contain no
 dots or path separators.
 
 `index.json` fields: `shards` (list of `name`, `sha256`, `num_samples`,
-`size_bytes`), `num_samples`, `total_bytes`, `manifest_sha256`.
-`multivoice_data.verify_shards(index_path)` re-checks every checksum.
+`size_bytes`), `num_samples`, `total_bytes`, `manifest_sha256`,
+`fingerprint` (manifest, per-sample audio content hashes, and shard
+settings). `multivoice_data.verify_shards(index_path)` re-checks every
+checksum. `write_shards` consumes samples sorted by unique key as an
+iterable (one sample in memory at a time) and publishes the finished set
+as a complete replacement, removing only obsolete shards it created.
 
 ## Optional extras and licenses
 

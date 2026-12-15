@@ -83,6 +83,28 @@ class TestComputedStats:
         assert "| unassigned | 1 |" in text
 
 
+class TestDisjointness:
+    def test_disjoint_claim_when_disjoint(self):
+        records = [
+            _utterance("u1", "spk-a", "pilot", "CC0", 2.0, "train"),
+            _utterance("u2", "spk-b", "pilot", "CC0", 2.0, "dev"),
+            _utterance("u3", "spk-c", "pilot", "CC0", 2.0, "test"),
+        ]
+        text = generate_datasheet(records)
+        assert "speaker-disjoint: no speaker appears in more than one split" in text
+        assert "overlap" not in text
+
+    def test_overlap_reported_not_claimed(self):
+        records = [
+            _utterance("u1", "spk-a", "pilot", "CC0", 2.0, "train"),
+            _utterance("u2", "spk-a", "pilot", "CC0", 2.0, "dev"),
+        ]
+        text = generate_datasheet(records)
+        assert "speaker overlap across splits" in text
+        assert "speaker-disjoint: no speaker appears" not in text
+        assert "| spk-a | dev, train |" in text
+
+
 class TestMaintainerFields:
     def test_human_fields_marked_not_invented(self):
         text = generate_datasheet(_manifest())

@@ -1,7 +1,11 @@
+import weakref
+
+import numpy as np
 import pytest
 import soundfile as sf
 
 from multivoice_audio import approximate_loudness_lufs
+from multivoice_data import cli
 from multivoice_data.cli import load_config, main
 from multivoice_data.manifest import read_manifest, read_rejections
 from multivoice_data.shard import read_index, read_shard, verify_shards
@@ -195,3 +199,166 @@ class TestLoadConfig:
             encoding="utf-8",
         )
         assert main(["run", "--config", str(config)]) == 1
+
+
+def _build(base, clean_utterance, config_text=CONFIG, n=3):
+    recordings = base / "recordings"
+    recordings.mkdir()
+    lines = []
+    for i in range(n):
+        name = f"rec-{i}.wav"
+        sf.write(recordings / name, clean_utterance(i * 10), 16000, subtype="PCM_16")
+        lines.append(f"{name}\tspk-{i}\t{TEXT}")
+    (base / "transcripts.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    config = base / "pipeline.toml"
+    config.write_text(config_text, encoding="utf-8")
+    return config
+
+
+def _snapshot(base):
+    work = base / "work"
+    snap = {"accepted.jsonl": (work / "accepted.jsonl").read_bytes()}
+    shards = work / "shards"
+    snap["index.json"] = (shards / "index.json").read_bytes()
+    for info in read_index(shards / "index.json").shards:
+        snap[info.name] = (shards / info.name).read_bytes()
+    return snap
+
+
+class TestCacheCorrectness:
+    def test_changed_config_matches_clean_build(self, tmp_path, clean_utterance):
+        changed = CONFIG.replace("target_lufs = -16.0", "target_lufs = -20.0")
+        a = tmp_path / "a"
+        a.mkdir()
+        cfg_a = _build(a, clean_utterance)
+        assert main(["run", "--config", str(cfg_a)]) == 0
+        cfg_a.write_text(changed, encoding="utf-8")
+        assert main(["run", "--config", str(cfg_a)]) == 0
+        b = tmp_path / "b"
+        b.mkdir()
+        cfg_b = _build(b, clean_utterance, changed)
+        assert main(["run", "--config", str(cfg_b)]) == 0
+        assert _snapshot(a) == _snapshot(b)
+
+    def test_changed_license_matches_clean_build(self, tmp_path, clean_utterance):
+        changed = CONFIG.replace('license = "CC0"', 'license = "CC-BY-4.0"')
+        a = tmp_path / "a"
+        a.mkdir()
+        cfg_a = _build(a, clean_utterance)
+        assert main(["run", "--config", str(cfg_a)]) == 0
+        cfg_a.write_text(changed, encoding="utf-8")
+        assert main(["run", "--config", str(cfg_a)]) == 0
+        b = tmp_path / "b"
+        b.mkdir()
+        cfg_b = _build(b, clean_utterance, changed)
+        assert main(["run", "--config", str(cfg_b)]) == 0
+        assert _snapshot(a) == _snapshot(b)
+        accepted = read_manifest(a / "work" / "accepted.jsonl")
+        assert accepted
+        assert all(u.license == "CC-BY-4.0" for u in accepted)
+
+    def test_reverted_config_matches_clean_build(self, tmp_path, clean_utterance):
+        a = tmp_path / "a"
+        a.mkdir()
+        cfg_a = _build(a, clean_utterance)
+        assert main(["run", "--config", str(cfg_a)]) == 0
+        original = _snapshot(a)
+        cfg_a.write_text(
+            CONFIG.replace("target_lufs = -16.0", "target_lufs = -20.0"), encoding="utf-8"
+        )
+        assert main(["run", "--config", str(cfg_a)]) == 0
+        cfg_a.write_text(CONFIG, encoding="utf-8")
+        assert main(["run", "--config", str(cfg_a)]) == 0
+        assert _snapshot(a) == original
+
+    def test_smaller_dataset_matches_clean_build(self, tmp_path, clean_utterance):
+        small_mb = CONFIG.replace("shard_mb = 256.0", "shard_mb = 0.005")
+        a = tmp_path / "a"
+        a.mkdir()
+        cfg_a = _build(a, clean_utterance, small_mb, n=3)
+        assert main(["run", "--config", str(cfg_a)]) == 0
+        assert len(read_index(a / "work" / "shards" / "index.json").shards) == 3
+        (a / "recordings" / "rec-2.wav").unlink()
+        lines = (a / "transcripts.tsv").read_text(encoding="utf-8").splitlines()
+        (a / "transcripts.tsv").write_text("\n".join(lines[:2]) + "\n", encoding="utf-8")
+        assert main(["run", "--config", str(cfg_a)]) == 0
+        b = tmp_path / "b"
+        b.mkdir()
+        cfg_b = _build(b, clean_utterance, small_mb, n=2)
+        assert main(["run", "--config", str(cfg_b)]) == 0
+        assert _snapshot(a) == _snapshot(b)
+        shards = a / "work" / "shards"
+        managed = {i.name for i in read_index(shards / "index.json").shards}
+        present = {p.name for p in shards.glob("*.tar")}
+        assert present == managed
+
+    def test_overwritten_output_is_rebuilt(self, tmp_path, clean_utterance):
+        a = tmp_path / "a"
+        a.mkdir()
+        cfg_a = _build(a, clean_utterance, n=1)
+        assert main(["run", "--config", str(cfg_a)]) == 0
+        original = _snapshot(a)
+        normalized = a / "work" / "normalized" / "rec-0-0000.wav"
+        data, sr = sf.read(normalized, dtype="float64")
+        sf.write(normalized, data * 0.5, sr, subtype="PCM_16")
+        assert main(["run", "--config", str(cfg_a)]) == 0
+        assert _snapshot(a) == original
+
+
+class TestRegressions:
+    def test_clean_burst_with_noise_context_passes(self, tmp_path, burst, pause):
+        recordings = tmp_path / "recordings"
+        recordings.mkdir()
+        audio = np.concatenate([pause(0.3, 1), burst(1.7, 2), pause(0.3, 3)])
+        sf.write(recordings / "rec.wav", audio, 16000, subtype="PCM_16")
+        (tmp_path / "transcripts.tsv").write_text(f"rec.wav\tspk\t{TEXT}\n", encoding="utf-8")
+        config = tmp_path / "pipeline.toml"
+        config.write_text(CONFIG, encoding="utf-8")
+        assert main(["run", "--config", str(config)]) == 0
+        accepted = read_manifest(tmp_path / "work" / "accepted.jsonl")
+        assert len(accepted) == 1
+        assert read_rejections(tmp_path / "work" / "rejected.jsonl") == []
+
+    def test_partial_transcript_requires_retranscription(self, tmp_path, burst, pause):
+        recordings = tmp_path / "recordings"
+        recordings.mkdir()
+        audio = np.concatenate(
+            [pause(0.3, 1), burst(0.5, 2), pause(2.5, 3), burst(1.7, 4), pause(0.3, 5)]
+        )
+        sf.write(recordings / "rec.wav", audio, 16000, subtype="PCM_16")
+        (tmp_path / "transcripts.tsv").write_text(f"rec.wav\tspk\t{TEXT}\n", encoding="utf-8")
+        config = tmp_path / "pipeline.toml"
+        config.write_text(CONFIG + "\n[segment]\nmax_duration_s = 2.0\n", encoding="utf-8")
+        assert main(["segment", "--config", str(config)]) == 0
+        segments = read_manifest(tmp_path / "work" / "segments.jsonl")
+        assert len(segments) == 1
+        assert segments[0].text == ""
+        assert main(["run", "--config", str(config)]) == 0
+        rejected = read_rejections(tmp_path / "work" / "rejected.jsonl")
+        assert len(rejected) == 1
+        assert "speech_rate" in rejected[0].reasons
+
+    def test_shard_streams_samples(self, tmp_path, clean_utterance, monkeypatch):
+        config = _build(tmp_path, clean_utterance, n=5)
+        assert main(["segment", "--config", str(config)]) == 0
+        assert main(["filter", "--config", str(config)]) == 0
+        live = 0
+        peak = 0
+        orig = cli._load_audio
+
+        def release():
+            nonlocal live
+            live -= 1
+
+        def tracking(path):
+            nonlocal live, peak
+            audio, sample_rate = orig(path)
+            live += 1
+            peak = max(peak, live)
+            weakref.finalize(audio, release)
+            return audio, sample_rate
+
+        monkeypatch.setattr(cli, "_load_audio", tracking)
+        assert main(["shard", "--config", str(config)]) == 0
+        assert peak <= 2
+        assert read_index(tmp_path / "work" / "shards" / "index.json").num_samples == 5

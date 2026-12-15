@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from multivoice_data.errors import DataError, OptionalDependencyError
+from multivoice_data.quality import estimate_snr_db
 from multivoice_data.vad import EnergyVad, SileroVad, VadConfig, segment
 
 SR = 16000
@@ -34,6 +35,35 @@ class TestEnergyVad:
         intervals = EnergyVad().speech_intervals(tone, SR)
         assert len(intervals) == 1
         assert intervals[0].start_s <= 0.05
+        assert intervals[0].end_s >= 0.95
+
+    def test_min_duration_tone_kept(self):
+        t = np.arange(round(0.25 * SR), dtype=np.float64) / SR
+        tone = 0.2 * np.sin(2.0 * np.pi * 220.0 * t)
+        intervals = EnergyVad().speech_intervals(tone, SR)
+        assert len(intervals) == 1
+
+    def test_short_tone_with_trailing_silence_rejected(self, pause):
+        t = np.arange(round(0.1 * SR), dtype=np.float64) / SR
+        tone = 0.2 * np.sin(2.0 * np.pi * 220.0 * t)
+        audio = np.concatenate([tone, pause(0.17, 5)])
+        assert EnergyVad().speech_intervals(audio, SR) == []
+
+    def test_tone_at_end_of_recording_kept(self, pause):
+        t = np.arange(round(0.25 * SR), dtype=np.float64) / SR
+        tone = 0.2 * np.sin(2.0 * np.pi * 220.0 * t)
+        audio = np.concatenate([pause(0.3, 5), tone])
+        intervals = EnergyVad().speech_intervals(audio, SR)
+        assert len(intervals) == 1
+        assert intervals[0].end_s == pytest.approx(0.55, abs=0.03)
+
+    def test_hysteresis_sustains_through_mid_level(self, burst, pause):
+        loud = burst(0.4, 1, amplitude=0.2)
+        mid = burst(0.4, 2, amplitude=0.006)
+        audio = np.concatenate([pause(0.2, 3), loud, mid, pause(0.3, 4)])
+        intervals = EnergyVad().speech_intervals(audio, SR)
+        assert len(intervals) == 1
+        assert intervals[0].start_s <= 0.25
         assert intervals[0].end_s >= 0.95
 
     def test_short_audio_yields_nothing(self, burst):
@@ -66,9 +96,24 @@ class TestSegment:
     def test_merges_adjacent_bursts(self, two_burst_recording):
         segments = segment(two_burst_recording(), SR)
         assert len(segments) == 1
-        assert abs(segments[0].start_s - 0.24) <= 0.08
-        assert 1.8 <= segments[0].end_s - segments[0].start_s <= 2.0
+        assert segments[0].start_s == pytest.approx(0.0, abs=0.05)
+        assert segments[0].end_s == pytest.approx(2.4, abs=0.05)
         assert segments[0].audio.size > 0
+
+    def test_keeps_noise_context_for_snr(self, burst, pause):
+        audio = np.concatenate([pause(0.3, 1), burst(1.7, 2), pause(0.3, 3)])
+        segments = segment(audio, SR)
+        assert len(segments) == 1
+        assert segments[0].start_s == pytest.approx(0.0, abs=0.05)
+        assert segments[0].end_s == pytest.approx(2.3, abs=0.05)
+        assert estimate_snr_db(segments[0].audio, SR) > 15.0
+
+    def test_no_noise_context_when_disabled(self, burst, pause):
+        audio = np.concatenate([pause(0.3, 1), burst(1.7, 2), pause(0.3, 3)])
+        segments = segment(audio, SR, noise_context_s=0.0)
+        assert len(segments) == 1
+        assert segments[0].start_s > 0.1
+        assert segments[0].end_s < 2.2
 
     def test_respects_max_duration(self, two_burst_recording):
         segments = segment(two_burst_recording(), SR, min_duration_s=0.5, max_duration_s=1.0)
